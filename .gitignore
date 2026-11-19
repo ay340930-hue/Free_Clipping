@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+temp_work/
+temp/
+cache/
+output/
+downloads/
+.env
+.env.*
+*.mp4
+*.mov
+.vscode/
