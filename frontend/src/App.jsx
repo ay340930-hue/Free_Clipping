@@ -1,0 +1,1464 @@
+
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  Scissors,
+  Sparkles,
+  Link2,
+  WandSparkles,
+  Captions,
+  Smartphone,
+  Download,
+  Play,
+  Clock3,
+  CheckCircle2,
+  AlertCircle,
+  LoaderCircle,
+  Youtube,
+  ArrowUpRight,
+  Zap,
+  ShieldCheck,
+  Clapperboard,
+  Trash2,
+  History,
+  RefreshCw,
+  ExternalLink
+} from "lucide-react";
+
+import { useAuth } from "./AuthContext";
+import AuthPage from "./AuthPage";
+import Pricing from "./Pricing";
+import LegalPages from "./LegalPages";
+
+// ==========================================
+// BACKEND CONFIGURATION
+// ==========================================
+
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
+).replace(/\/+$/, "");
+
+
+// ==========================================
+// HELPER FUNCTIONS
+// ==========================================
+
+function getClipUrl(path) {
+  if (!path) return "";
+  return new URL(path, `${API_BASE}/`).toString();
+}
+
+
+function formatTime(value) {
+  if (typeof value === "string") return value;
+
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "—";
+  }
+
+  const mins = Math.floor(value / 60);
+  const secs = Math.floor(value % 60);
+
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+
+function formatDate(value) {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return date.toLocaleString();
+}
+
+
+function isValidYouTubeUrl(value) {
+  try {
+    const url = new URL(value);
+
+    return [
+      "youtube.com",
+      "www.youtube.com",
+      "m.youtube.com",
+      "youtu.be",
+      "www.youtu.be"
+    ].includes(url.hostname);
+
+  } catch {
+    return false;
+  }
+}
+
+
+// ==========================================
+// DASHBOARD COMPONENT
+// ==========================================
+
+function Dashboard() {
+
+  const { user, logout } = useAuth();
+
+  const [videoUrl, setVideoUrl] = useState("");
+  const [clipCount, setClipCount] = useState("3");
+  const [aspectRatio, setAspectRatio] = useState("9:16");
+  const [captions, setCaptions] = useState(true);
+
+  const [status, setStatus] = useState("idle");
+  const [error, setError] = useState("");
+
+  const [clips, setClips] = useState([]);
+  const [source, setSource] = useState(null);
+
+  const [logoutLoading, setLogoutLoading] = useState(false);
+  const [showPricing, setShowPricing] = useState(false);
+
+  // Usage dashboard
+  const [usage, setUsage] = useState(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [usageError, setUsageError] = useState("");
+
+  // My Clips
+  const [myClips, setMyClips] = useState([]);
+  const [myClipsLoading, setMyClipsLoading] = useState(true);
+  const [myClipsError, setMyClipsError] = useState("");
+  const [deletingClipId, setDeletingClipId] = useState(null);
+
+
+  // ==========================================
+  // LOAD USAGE
+  // ==========================================
+
+  async function loadUsage() {
+
+    setUsageLoading(true);
+    setUsageError("");
+
+    try {
+
+      const response = await fetch(`${API_BASE}/api/usage`, {
+        method: "GET",
+        credentials: "include"
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success || !data.usage) {
+        throw new Error(
+          data.detail || data.message || "Unable to load usage information."
+        );
+      }
+
+      setUsage(data.usage);
+
+    } catch (err) {
+
+      console.error("Usage loading error:", err);
+
+      setUsageError(
+        err.message?.includes("Failed to fetch")
+          ? `Cannot reach backend at ${API_BASE}.`
+          : err.message || "Unable to load usage information."
+      );
+
+    } finally {
+
+      setUsageLoading(false);
+
+    }
+  }
+
+
+  // ==========================================
+  // LOAD MY CLIPS
+  // ==========================================
+
+  async function loadMyClips() {
+
+    setMyClipsLoading(true);
+    setMyClipsError("");
+
+    try {
+
+      const response = await fetch(
+        `${API_BASE}/api/clips/history`,
+        {
+          method: "GET",
+          credentials: "include"
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.detail || data.message || "Unable to load your clips."
+        );
+      }
+
+      setMyClips(
+        Array.isArray(data.clips) ? data.clips : []
+      );
+
+    } catch (err) {
+
+      console.error("My Clips loading error:", err);
+
+      setMyClipsError(
+        err.message?.includes("Failed to fetch")
+          ? `Cannot reach backend at ${API_BASE}.`
+          : err.message || "Unable to load your clips."
+      );
+
+    } finally {
+
+      setMyClipsLoading(false);
+
+    }
+  }
+
+
+  useEffect(() => {
+    loadUsage();
+    loadMyClips();
+  }, []);
+
+
+  // Validate YouTube URL
+  const validUrl = useMemo(
+    () => isValidYouTubeUrl(videoUrl.trim()),
+    [videoUrl]
+  );
+
+
+  // ==========================================
+  // LOGOUT
+  // ==========================================
+
+  async function handleLogout() {
+
+    setLogoutLoading(true);
+
+    try {
+
+      await logout();
+
+    } catch (err) {
+
+      console.error("Logout error:", err);
+
+      setError(
+        "Unable to logout. Please check your backend connection."
+      );
+
+    } finally {
+
+      setLogoutLoading(false);
+
+    }
+  }
+
+
+  // ==========================================
+  // DELETE CLIP
+  // ==========================================
+
+  async function handleDeleteClip(clipId) {
+
+    const confirmed = window.confirm(
+      "Are you sure you want to permanently delete this clip?"
+    );
+
+    if (!confirmed) return;
+
+    setDeletingClipId(clipId);
+    setMyClipsError("");
+
+    try {
+
+      const response = await fetch(
+        `${API_BASE}/api/clips/history/${encodeURIComponent(clipId)}`,
+        {
+          method: "DELETE",
+          credentials: "include"
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.detail || data.message || "Unable to delete this clip."
+        );
+      }
+
+      setMyClips(previous =>
+        previous.filter(clip => clip.id !== clipId)
+      );
+
+    } catch (err) {
+
+      console.error("Delete clip error:", err);
+
+      setMyClipsError(
+        err.message || "Unable to delete this clip."
+      );
+
+    } finally {
+
+      setDeletingClipId(null);
+
+    }
+  }
+
+
+  // ==========================================
+  // GENERATE VIDEO CLIPS
+  // ==========================================
+
+  async function handleGenerate(event) {
+
+    event.preventDefault();
+
+    setError("");
+    setClips([]);
+    setSource(null);
+
+    if (!validUrl) {
+      setError("Please paste a valid YouTube video URL.");
+      return;
+    }
+
+    setStatus("loading");
+
+    try {
+
+      const response = await fetch(
+        `${API_BASE}/api/clips/generate`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            url: videoUrl.trim(),
+            clipCount: Number(clipCount),
+            aspectRatio,
+            captions
+          })
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail ||
+          data.message ||
+          data.error ||
+          `Request failed (${response.status}).`
+        );
+      }
+
+      const returnedClips = Array.isArray(data)
+        ? data
+        : data.clips;
+
+      if (!Array.isArray(returnedClips)) {
+        throw new Error(
+          "Backend response does not contain a clips array."
+        );
+      }
+
+      if (returnedClips.length === 0) {
+        throw new Error(
+          "No clips were returned by the backend."
+        );
+      }
+
+      setClips(returnedClips);
+      setSource(data.source || null);
+      setStatus("success");
+
+      // Refresh usage and saved history after generation.
+      await Promise.all([
+        loadUsage(),
+        loadMyClips()
+      ]);
+
+    } catch (err) {
+
+      console.error("Generation error:", err);
+
+      setError(
+        err.message?.includes("Failed to fetch")
+          ? `Cannot reach backend at ${API_BASE}. Start your backend and check your API URL.`
+          : err.message || "Something went wrong."
+      );
+
+      setStatus("error");
+
+    }
+  }
+
+
+  // ==========================================
+  // PRICING PAGE
+  // ==========================================
+
+  if (showPricing) {
+    return <Pricing onBack={() => setShowPricing(false)} />;
+  }
+
+
+  // ==========================================
+  // DASHBOARD UI
+  // ==========================================
+
+  return (
+
+    <div className="app-shell">
+
+      <div className="ambient ambient-one" />
+      <div className="ambient ambient-two" />
+
+
+      {/* NAVBAR */}
+
+      <header className="topbar">
+
+        <a className="brand" href="#">
+
+          <span className="brand-mark">
+            <Scissors size={19} strokeWidth={2.5} />
+          </span>
+
+          <span>
+            free<span className="brand-accent">clipping</span>
+          </span>
+
+        </a>
+
+
+        <nav className="nav-links">
+
+          <button
+            type="button"
+            onClick={() => setShowPricing(true)}
+          >
+            Pricing
+          </button>
+
+          <a href="#my-clips">
+            <History size={14} />
+            My Clips
+          </a>
+
+          <a href="#how-it-works">
+            How it works
+          </a>
+
+          <a
+            href="https://github.com/ay340930-hue/Free_Clipping"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub <ArrowUpRight size={14} />
+          </a>
+
+        </nav>
+
+
+        <div className="account-menu">
+
+          <span>
+            Hi, {user?.name || "Creator"}
+          </span>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={logoutLoading}
+          >
+            {logoutLoading ? "Logging out..." : "Logout"}
+          </button>
+
+        </div>
+
+      </header>
+
+
+
+      <main>
+
+
+        {/* HERO */}
+
+        <section className="hero">
+
+          <div className="eyebrow">
+            <span className="pulse-dot" />
+            YOUR VIDEO. YOUR NEXT VIRAL MOMENT.
+          </div>
+
+          <h1>
+            Long videos.
+            <br />
+            <span>Short-form magic.</span>
+          </h1>
+
+          <p className="hero-copy">
+            Turn a video into scroll-stopping clips for Shorts,
+            Reels and TikTok. Add captions, choose your format,
+            and let your clipping workflow do the heavy lifting.
+          </p>
+
+          <div className="hero-pills">
+
+            <span>
+              <Sparkles size={14} />
+              Smart clip workflow
+            </span>
+
+            <span>
+              <Captions size={14} />
+              Caption-ready
+            </span>
+
+            <span>
+              <Smartphone size={14} />
+              Vertical formats
+            </span>
+
+          </div>
+
+        </section>
+
+
+
+        {/* USAGE DASHBOARD */}
+
+        <section className="usage-section" aria-label="Clip usage">
+
+          <div className="usage-heading">
+
+            <div>
+              <div className="section-kicker">YOUR ACCOUNT</div>
+              <h2>Usage overview</h2>
+              <p>Track your generated clips and plan allowance.</p>
+            </div>
+
+            <button
+              type="button"
+              className="usage-refresh"
+              onClick={loadUsage}
+              disabled={usageLoading}
+            >
+              {usageLoading ? "Refreshing..." : "Refresh usage"}
+            </button>
+
+          </div>
+
+
+          {usageError && (
+            <div className="message error-message" role="alert">
+              <AlertCircle size={17} />
+              {usageError}
+            </div>
+          )}
+
+
+          {usageLoading && !usage && (
+            <div className="usage-loading">
+              Loading your usage...
+            </div>
+          )}
+
+
+          {usage && (
+
+            <>
+
+              <div className="usage-grid">
+
+                <article className="usage-card">
+
+                  <span className="usage-card-label">
+                    CURRENT PLAN
+                  </span>
+
+                  <strong className="usage-card-value">
+                    {usage.plan_name || "Free"}
+                  </strong>
+
+                  <span className={`usage-status ${
+                    usage.subscription_active ? "active" : "inactive"
+                  }`}>
+                    {usage.subscription_active ? "Active" : "Inactive"}
+                  </span>
+
+                </article>
+
+
+                <article className="usage-card">
+
+                  <span className="usage-card-label">
+                    TOTAL CLIPS CREATED
+                  </span>
+
+                  <strong className="usage-card-value">
+                    {Number(
+                      usage.total_clips_generated || 0
+                    ).toLocaleString()}
+                  </strong>
+
+                  <span className="usage-card-note">
+                    All-time successful clips
+                  </span>
+
+                </article>
+
+
+                <article className="usage-card">
+
+                  <span className="usage-card-label">
+                    PLAN USAGE
+                  </span>
+
+                  <strong className="usage-card-value">
+                    {usage.unlimited
+                      ? "Unlimited"
+                      : `${usage.clips_used || 0} / ${usage.clips_limit ?? 0}`}
+                  </strong>
+
+                  <span className="usage-card-note">
+                    {usage.unlimited
+                      ? "No monthly clip limit"
+                      : `${usage.clips_remaining ?? 0} clips remaining`}
+                  </span>
+
+                </article>
+
+              </div>
+
+
+              {!usage.unlimited && (
+
+                <div className="usage-progress-wrap">
+
+                  <div className="usage-progress-label">
+                    <span>Plan allowance used</span>
+                    <strong>
+                      {Math.round(usage.usage_percentage || 0)}%
+                    </strong>
+                  </div>
+
+                  <div
+                    className="usage-progress-track"
+                    role="progressbar"
+                    aria-valuenow={Math.min(
+                      100,
+                      Math.max(0, Number(usage.usage_percentage || 0))
+                    )}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-label="Plan allowance used"
+                  >
+
+                    <div
+                      className="usage-progress-fill"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.max(0, Number(usage.usage_percentage || 0))
+                        )}%`
+                      }}
+                    />
+
+                  </div>
+
+                </div>
+
+              )}
+
+
+              {usage.unlimited && (
+
+                <p className="usage-unlimited-note">
+                  <ShieldCheck size={15} />
+                  Owner account — unlimited clip generation enabled.
+                </p>
+
+              )}
+
+            </>
+
+          )}
+
+        </section>
+
+
+
+        {/* ======================================
+            MY CLIPS SECTION
+        ====================================== */}
+
+        <section className="my-clips-section" id="my-clips">
+
+          <div className="my-clips-heading">
+
+            <div>
+
+              <div className="section-kicker">
+                YOUR LIBRARY
+              </div>
+
+              <h2>
+                <History size={24} />
+                My Clips
+              </h2>
+
+              <p>
+                Watch, download and manage your previously generated clips.
+              </p>
+
+            </div>
+
+
+            <button
+              type="button"
+              className="my-clips-refresh"
+              onClick={loadMyClips}
+              disabled={myClipsLoading}
+            >
+
+              <RefreshCw
+                size={15}
+                className={myClipsLoading ? "spin" : ""}
+              />
+
+              {myClipsLoading ? "Loading..." : "Refresh clips"}
+
+            </button>
+
+          </div>
+
+
+          {myClipsError && (
+
+            <div className="message error-message" role="alert">
+              <AlertCircle size={17} />
+              {myClipsError}
+            </div>
+
+          )}
+
+
+          {myClipsLoading && (
+
+            <div className="my-clips-empty">
+
+              <LoaderCircle className="spin" size={28} />
+
+              <p>Loading your saved clips...</p>
+
+            </div>
+
+          )}
+
+
+          {!myClipsLoading && myClips.length === 0 && !myClipsError && (
+
+            <div className="my-clips-empty">
+
+              <div className="my-clips-empty-icon">
+                <Clapperboard size={30} />
+              </div>
+
+              <h3>No clips saved yet</h3>
+
+              <p>
+                Generate your first clips and they will automatically
+                appear here.
+              </p>
+
+              <a href="#creator">
+                Generate clips <ArrowUpRight size={15} />
+              </a>
+
+            </div>
+
+          )}
+
+
+          {!myClipsLoading && myClips.length > 0 && (
+
+            <>
+
+              <div className="my-clips-count">
+                {myClips.length} saved clip{myClips.length !== 1 ? "s" : ""}
+              </div>
+
+
+              <div className="clips-grid">
+
+                {myClips.map((clip, index) => {
+
+                  const videoUrl = getClipUrl(clip.videoUrl);
+                  const downloadUrl = getClipUrl(clip.downloadUrl);
+
+                  return (
+
+                    <article
+                      className="clip-card my-saved-clip-card"
+                      key={clip.id}
+                    >
+
+                      <div className="clip-thumb">
+
+                        <video
+                          className="clip-video"
+                          controls
+                          playsInline
+                          preload="metadata"
+                          src={videoUrl}
+                        >
+                          Your browser does not support video playback.
+                        </video>
+
+                        <span className="clip-number">
+                          SAVED {String(index + 1).padStart(2, "0")}
+                        </span>
+
+                        <span className="clip-duration">
+                          <Clock3 size={12} />
+                          {clip.duration || "—"}
+                        </span>
+
+                      </div>
+
+
+                      <div className="clip-info">
+
+                        <h3>
+                          {clip.title || `Saved clip ${index + 1}`}
+                        </h3>
+
+
+                        <div className="my-clip-meta">
+
+                          <span>
+                            <Clock3 size={13} />
+                            {formatDate(clip.created_at)}
+                          </span>
+
+                        </div>
+
+
+                        {clip.source_url && (
+
+                          <a
+                            className="my-clip-source"
+                            href={clip.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+
+                            <Youtube size={13} />
+                            Original YouTube video
+                            <ExternalLink size={12} />
+
+                          </a>
+
+                        )}
+
+
+                        <div className="clip-actions">
+
+                          <a
+                            href={videoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+
+                            <Play size={14} />
+                            Open video
+
+                          </a>
+
+
+                          <a
+                            className="download-link"
+                            href={downloadUrl}
+                          >
+
+                            <Download size={14} />
+                            Download
+
+                          </a>
+
+
+                          <button
+                            type="button"
+                            className="my-clip-delete"
+                            onClick={() => handleDeleteClip(clip.id)}
+                            disabled={deletingClipId === clip.id}
+                          >
+
+                            {deletingClipId === clip.id ? (
+                              <LoaderCircle className="spin" size={14} />
+                            ) : (
+                              <Trash2 size={14} />
+                            )}
+
+                            {deletingClipId === clip.id
+                              ? "Deleting..."
+                              : "Delete"}
+
+                          </button>
+
+                        </div>
+
+                      </div>
+
+                    </article>
+
+                  );
+
+                })}
+
+              </div>
+
+            </>
+
+          )}
+
+        </section>
+
+
+
+        {/* CLIP GENERATOR */}
+
+        <section className="creator-card" id="creator">
+
+          <div className="card-heading">
+
+            <div>
+
+              <div className="section-kicker">
+                CLIP GENERATOR
+              </div>
+
+              <h2>Start with a video link</h2>
+
+              <p>
+                Paste a YouTube URL to prepare your clips.
+              </p>
+
+            </div>
+
+            <div className="youtube-badge">
+              <Youtube size={20} />
+            </div>
+
+          </div>
+
+
+          <form onSubmit={handleGenerate}>
+
+            <label className="field-label" htmlFor="video-url">
+              YouTube video URL
+            </label>
+
+
+            <div
+              className={`url-input-wrap ${
+                videoUrl && !validUrl ? "invalid" : ""
+              }`}
+            >
+
+              <Link2 size={18} />
+
+              <input
+                id="video-url"
+                type="url"
+                placeholder="https://www.youtube.com/watch?v=..."
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                autoComplete="url"
+                required
+              />
+
+
+              {validUrl && (
+                <CheckCircle2
+                  className="valid-icon"
+                  size={18}
+                />
+              )}
+
+            </div>
+
+
+            <div className="options-grid">
+
+              <div>
+
+                <label className="field-label" htmlFor="clip-count">
+                  Number of clips
+                </label>
+
+                <select
+                  id="clip-count"
+                  value={clipCount}
+                  onChange={(e) => setClipCount(e.target.value)}
+                >
+
+                  <option value="3">3 clips</option>
+                  <option value="5">5 clips</option>
+                  <option value="8">8 clips</option>
+                  <option value="10">10 clips</option>
+
+                </select>
+
+              </div>
+
+
+              <div>
+
+                <label className="field-label" htmlFor="aspect-ratio">
+                  Video format
+                </label>
+
+                <select
+                  id="aspect-ratio"
+                  value={aspectRatio}
+                  onChange={(e) => setAspectRatio(e.target.value)}
+                >
+
+                  <option value="9:16">
+                    9:16 — Shorts / Reels
+                  </option>
+
+                  <option value="1:1" disabled>
+                    1:1 — Square (Coming soon)
+                  </option>
+
+                  <option value="16:9" disabled>
+                    16:9 — Landscape (Coming soon)
+                  </option>
+
+                </select>
+
+              </div>
+
+            </div>
+
+
+            <label className="toggle-row">
+
+              <span className="toggle-copy">
+
+                <Captions size={17} />
+
+                <span>
+                  <strong>Include captions</strong>
+                  <small>
+                    Render subtitles on generated clips
+                  </small>
+                </span>
+
+              </span>
+
+
+              <input
+                type="checkbox"
+                checked={captions}
+                onChange={(e) => setCaptions(e.target.checked)}
+              />
+
+              <span className="toggle-ui" />
+
+            </label>
+
+
+            {error && (
+
+              <div className="message error-message">
+                <AlertCircle size={17} />
+                {error}
+              </div>
+
+            )}
+
+
+            {status === "success" && (
+
+              <div className="message success-message">
+                <CheckCircle2 size={17} />
+                Your clips are ready.
+              </div>
+
+            )}
+
+
+            <button
+              className="generate-button"
+              type="submit"
+              disabled={status === "loading"}
+            >
+
+              {status === "loading" ? (
+
+                <>
+                  <LoaderCircle className="spin" size={18} />
+                  Generating clips...
+                </>
+
+              ) : (
+
+                <>
+                  <WandSparkles size={18} />
+                  Generate my clips
+                  <ArrowUpRight size={17} />
+                </>
+
+              )}
+
+            </button>
+
+
+            <p className="fine-print">
+
+              <ShieldCheck size={13} />
+
+              Only process videos you own or are authorized to use,
+              and follow the source platform's terms.
+
+            </p>
+
+          </form>
+
+        </section>
+
+
+
+        {/* LOADING SECTION */}
+
+        {status === "loading" && (
+
+          <section className="loading-panel">
+
+            <div className="loader-orbit">
+              <Clapperboard size={25} />
+            </div>
+
+            <h3>Your clipping workflow is running</h3>
+
+            <p>
+              Transcription, clip selection, cropping and captions
+              may take a little time.
+            </p>
+
+          </section>
+
+        )}
+
+
+
+        {/* NEWLY GENERATED CLIPS */}
+
+        {status === "success" && clips.length > 0 && (
+
+          <section className="results-section">
+
+            <div className="results-heading">
+
+              <div>
+
+                <div className="section-kicker">
+                  YOUR RESULTS
+                </div>
+
+                <h2>{clips.length} clips generated</h2>
+
+              </div>
+
+              <span className="ready-tag">
+                <CheckCircle2 size={14} />
+                Ready
+              </span>
+
+            </div>
+
+
+            {source?.title && (
+              <p className="source-title">
+                Source: {source.title}
+              </p>
+            )}
+
+
+            <div className="clips-grid">
+
+              {clips.map((clip, index) => {
+
+                const videoUrl = getClipUrl(clip.videoUrl);
+                const downloadUrl = getClipUrl(clip.downloadUrl);
+
+                return (
+
+                  <article
+                    className="clip-card"
+                    key={clip.id || index}
+                  >
+
+                    <div className="clip-thumb">
+
+                      <video
+                        className="clip-video"
+                        controls
+                        playsInline
+                        preload="metadata"
+                        src={videoUrl}
+                      >
+                        Your browser does not support video playback.
+                      </video>
+
+                      <span className="clip-number">
+                        CLIP {String(index + 1).padStart(2, "0")}
+                      </span>
+
+                      <span className="clip-duration">
+
+                        <Clock3 size={12} />
+
+                        {clip.duration ||
+                          `${formatTime(clip.startTime)} – ${formatTime(clip.endTime)}`}
+
+                      </span>
+
+                    </div>
+
+
+                    <div className="clip-info">
+
+                      <h3>
+                        {clip.title || `Generated clip ${index + 1}`}
+                      </h3>
+
+                      <div className="clip-actions">
+
+                        {clip.videoUrl && (
+
+                          <a
+                            href={videoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <Play size={14} />
+                            Open video
+                          </a>
+
+                        )}
+
+
+                        {clip.downloadUrl && (
+
+                          <a
+                            className="download-link"
+                            href={downloadUrl}
+                          >
+                            <Download size={14} />
+                            Download MP4
+                          </a>
+
+                        )}
+
+                      </div>
+
+                    </div>
+
+                  </article>
+
+                );
+
+              })}
+
+            </div>
+
+          </section>
+
+        )}
+
+
+
+        {/* HOW IT WORKS */}
+
+        <section className="how-section" id="how-it-works">
+
+          <div className="section-kicker">
+            SIMPLE BY DESIGN
+          </div>
+
+          <h2>
+            From full-length to ready-to-share.
+          </h2>
+
+          <p className="section-subtitle">
+            A straightforward workflow to help you create
+            more from every video.
+          </p>
+
+
+          <div className="steps-grid">
+
+            <div className="step-card">
+
+              <span className="step-icon">
+                <Link2 />
+              </span>
+
+              <span className="step-num">01</span>
+
+              <h3>Paste a link</h3>
+
+              <p>
+                Start with a video URL that you have permission to process.
+              </p>
+
+            </div>
+
+
+            <div className="step-card">
+
+              <span className="step-icon">
+                <Zap />
+              </span>
+
+              <span className="step-num">02</span>
+
+              <h3>Find the moments</h3>
+
+              <p>
+                Run transcription and clip-selection steps in your pipeline.
+              </p>
+
+            </div>
+
+
+            <div className="step-card">
+
+              <span className="step-icon">
+                <Captions />
+              </span>
+
+              <span className="step-num">03</span>
+
+              <h3>Polish your clips</h3>
+
+              <p>
+                Apply smart framing and captions to your videos.
+              </p>
+
+            </div>
+
+
+            <div className="step-card">
+
+              <span className="step-icon">
+                <Download />
+              </span>
+
+              <span className="step-num">04</span>
+
+              <h3>Export & share</h3>
+
+              <p>
+                Preview the results and download your finished clips.
+              </p>
+
+            </div>
+
+          </div>
+
+        </section>
+
+      </main>
+
+
+
+      {/* FOOTER */}
+
+      <footer>
+
+        <a className="brand footer-brand" href="#">
+
+          <span className="brand-mark">
+            <Scissors size={16} />
+          </span>
+
+          <span>
+            free<span className="brand-accent">clipping</span>
+          </span>
+
+        </a>
+
+        <p>Make every moment count.</p>
+
+        <a
+          href="https://github.com/ay340930-hue/Free_Clipping"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open-source project <ArrowUpRight size={13} />
+        </a>
+       <LegalPages />
+
+      </footer>
+
+    </div>
+
+  );
+
+}
+
+
+// ==========================================
+// MAIN APP COMPONENT
+// ==========================================
+
+function App() {
+
+  const { user, loading } = useAuth();
+
+  if (loading) {
+
+    return (
+
+      <div className="auth-loading">
+
+        <LoaderCircle className="spin" size={28} />
+
+        <p>Checking your account...</p>
+
+      </div>
+
+    );
+
+  }
+
+  if (!user) {
+    return <AuthPage />;
+  }
+
+  return <Dashboard />;
+
+}
+
+
+export default App;
