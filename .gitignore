@@ -12,3 +12,5 @@ downloads/
 *.mp4
 *.mov
 .vscode/
+!.env.example
+

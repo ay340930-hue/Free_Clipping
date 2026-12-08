@@ -1,0 +1,53 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: ViralKaraoke,Arial Black,76,&H00FFFFFF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,40,40,280,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.26,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}WERE{\c&HFFFFFF&} LIKE THEM
+Dialogue: 0,0:00:00.26,0:00:00.41,ViralKaraoke,,0,0,0,,WERE {\c&H00D7FF&}LIKE{\c&HFFFFFF&} THEM
+Dialogue: 0,0:00:00.26,0:00:00.32,ViralKaraoke,,0,0,0,,WERE LIKE {\c&H00D7FF&}THEM{\c&HFFFFFF&}
+Dialogue: 0,0:00:00.32,0:00:01.34,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}LIKE{\c&HFFFFFF&} ME. SORRY
+Dialogue: 0,0:00:02.97,0:00:03.12,ViralKaraoke,,0,0,0,,LIKE {\c&H00D7FF&}ME.{\c&HFFFFFF&} SORRY
+Dialogue: 0,0:00:03.17,0:00:03.51,ViralKaraoke,,0,0,0,,LIKE ME. {\c&H00D7FF&}SORRY{\c&HFFFFFF&}
+Dialogue: 0,0:00:03.51,0:00:04.75,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}MADAM..{\c&HFFFFFF&} MA.. ..MAFI
+Dialogue: 0,0:00:05.97,0:00:07.33,ViralKaraoke,,0,0,0,,MADAM.. {\c&H00D7FF&}MA..{\c&HFFFFFF&} ..MAFI
+Dialogue: 0,0:00:07.33,0:00:08.11,ViralKaraoke,,0,0,0,,MADAM.. MA.. {\c&H00D7FF&}..MAFI{\c&HFFFFFF&}
+Dialogue: 0,0:00:08.11,0:00:08.93,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}MANGTAO..{\c&HFFFFFF&} AH.. ..CONTINU..
+Dialogue: 0,0:00:08.93,0:00:09.49,ViralKaraoke,,0,0,0,,MANGTAO.. {\c&H00D7FF&}AH..{\c&HFFFFFF&} ..CONTINU..
+Dialogue: 0,0:00:09.49,0:00:10.11,ViralKaraoke,,0,0,0,,MANGTAO.. AH.. {\c&H00D7FF&}..CONTINU..{\c&HFFFFFF&}
+Dialogue: 0,0:00:10.11,0:00:10.51,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..CONTINU{\c&HFFFFFF&} KEE JI..
+Dialogue: 0,0:00:10.51,0:00:12.13,ViralKaraoke,,0,0,0,,..CONTINU {\c&H00D7FF&}KEE{\c&HFFFFFF&} JI..
+Dialogue: 0,0:00:12.13,0:00:13.31,ViralKaraoke,,0,0,0,,..CONTINU KEE {\c&H00D7FF&}JI..{\c&HFFFFFF&}
+Dialogue: 0,0:00:14.39,0:00:14.89,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..JARICREHI{\c&HFFFFFF&} BHAI SAB..
+Dialogue: 0,0:00:14.89,0:00:15.89,ViralKaraoke,,0,0,0,,..JARICREHI {\c&H00D7FF&}BHAI{\c&HFFFFFF&} SAB..
+Dialogue: 0,0:00:15.89,0:00:16.47,ViralKaraoke,,0,0,0,,..JARICREHI BHAI {\c&H00D7FF&}SAB..{\c&HFFFFFF&}
+Dialogue: 0,0:00:16.47,0:00:16.57,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..PLEASE{\c&HFFFFFF&} JI.. ..AANE
+Dialogue: 0,0:00:16.57,0:00:17.21,ViralKaraoke,,0,0,0,,..PLEASE {\c&H00D7FF&}JI..{\c&HFFFFFF&} ..AANE
+Dialogue: 0,0:00:17.37,0:00:17.87,ViralKaraoke,,0,0,0,,..PLEASE JI.. {\c&H00D7FF&}..AANE{\c&HFFFFFF&}
+Dialogue: 0,0:00:17.87,0:00:18.19,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}BESTE{\c&HFFFFFF&} BHAI.. ..JAIHE..
+Dialogue: 0,0:00:18.19,0:00:18.51,ViralKaraoke,,0,0,0,,BESTE {\c&H00D7FF&}BHAI..{\c&HFFFFFF&} ..JAIHE..
+Dialogue: 0,0:00:18.51,0:00:19.39,ViralKaraoke,,0,0,0,,BESTE BHAI.. {\c&H00D7FF&}..JAIHE..{\c&HFFFFFF&}
+Dialogue: 0,0:00:19.39,0:00:20.41,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..MAJAYA..{\c&HFFFFFF&} ..AANE.. ..I
+Dialogue: 0,0:00:20.41,0:00:21.11,ViralKaraoke,,0,0,0,,..MAJAYA.. {\c&H00D7FF&}..AANE..{\c&HFFFFFF&} ..I
+Dialogue: 0,0:00:21.11,0:00:21.55,ViralKaraoke,,0,0,0,,..MAJAYA.. ..AANE.. {\c&H00D7FF&}..I{\c&HFFFFFF&}
+Dialogue: 0,0:00:21.55,0:00:21.69,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}NOT{\c&HFFFFFF&} A MEANER..
+Dialogue: 0,0:00:21.69,0:00:21.84,ViralKaraoke,,0,0,0,,NOT {\c&H00D7FF&}A{\c&HFFFFFF&} MEANER..
+Dialogue: 0,0:00:21.69,0:00:22.25,ViralKaraoke,,0,0,0,,NOT A {\c&H00D7FF&}MEANER..{\c&HFFFFFF&}
+Dialogue: 0,0:00:23.47,0:00:23.97,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..MATCHA{\c&HFFFFFF&} SHARIF AAD
+Dialogue: 0,0:00:23.97,0:00:24.23,ViralKaraoke,,0,0,0,,..MATCHA {\c&H00D7FF&}SHARIF{\c&HFFFFFF&} AAD
+Dialogue: 0,0:00:24.23,0:00:24.41,ViralKaraoke,,0,0,0,,..MATCHA SHARIF {\c&H00D7FF&}AAD{\c&HFFFFFF&}
+Dialogue: 0,0:00:24.41,0:00:24.55,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}MIYO?{\c&HFFFFFF&} .. UM..
+Dialogue: 0,0:00:24.69,0:00:24.84,ViralKaraoke,,0,0,0,,MIYO? {\c&H00D7FF&}..{\c&HFFFFFF&} UM..
+Dialogue: 0,0:00:24.69,0:00:24.89,ViralKaraoke,,0,0,0,,MIYO? .. {\c&H00D7FF&}UM..{\c&HFFFFFF&}
+Dialogue: 0,0:00:24.89,0:00:24.97,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}..TER{\c&HFFFFFF&} IS PE
+Dialogue: 0,0:00:24.97,0:00:25.07,ViralKaraoke,,0,0,0,,..TER {\c&H00D7FF&}IS{\c&HFFFFFF&} PE
+Dialogue: 0,0:00:25.07,0:00:25.17,ViralKaraoke,,0,0,0,,..TER IS {\c&H00D7FF&}PE{\c&HFFFFFF&}
+Dialogue: 0,0:00:25.17,0:00:25.43,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}GUMRA{\c&HFFFFFF&} DA..
+Dialogue: 0,0:00:25.43,0:00:25.93,ViralKaraoke,,0,0,0,,GUMRA {\c&H00D7FF&}DA..{\c&HFFFFFF&}

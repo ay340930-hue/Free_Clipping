@@ -1,0 +1,73 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: ViralKaraoke,Arial Black,76,&H00FFFFFF,&H0000D7FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,40,40,280,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.48,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}میں{\c&HFFFFFF&} سپنا دیکھ
+Dialogue: 0,0:00:00.48,0:00:00.78,ViralKaraoke,,0,0,0,,میں {\c&H00D7FF&}سپنا{\c&HFFFFFF&} دیکھ
+Dialogue: 0,0:00:00.78,0:00:00.98,ViralKaraoke,,0,0,0,,میں سپنا {\c&H00D7FF&}دیکھ{\c&HFFFFFF&}
+Dialogue: 0,0:00:00.98,0:00:01.16,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}رہتا{\c&HFFFFFF&} میں نے
+Dialogue: 0,0:00:01.66,0:00:01.90,ViralKaraoke,,0,0,0,,رہتا {\c&H00D7FF&}میں{\c&HFFFFFF&} نے
+Dialogue: 0,0:00:01.90,0:00:02.04,ViralKaraoke,,0,0,0,,رہتا میں {\c&H00D7FF&}نے{\c&HFFFFFF&}
+Dialogue: 0,0:00:02.04,0:00:02.24,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}دیکھا{\c&HFFFFFF&} کہ بھولا
+Dialogue: 0,0:00:02.24,0:00:02.32,ViralKaraoke,,0,0,0,,دیکھا {\c&H00D7FF&}کہ{\c&HFFFFFF&} بھولا
+Dialogue: 0,0:00:02.32,0:00:02.60,ViralKaraoke,,0,0,0,,دیکھا کہ {\c&H00D7FF&}بھولا{\c&HFFFFFF&}
+Dialogue: 0,0:00:02.60,0:00:02.82,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}بھڑی{\c&HFFFFFF&} اور تم
+Dialogue: 0,0:00:02.82,0:00:02.92,ViralKaraoke,,0,0,0,,بھڑی {\c&H00D7FF&}اور{\c&HFFFFFF&} تم
+Dialogue: 0,0:00:02.92,0:00:03.04,ViralKaraoke,,0,0,0,,بھڑی اور {\c&H00D7FF&}تم{\c&HFFFFFF&}
+Dialogue: 0,0:00:03.04,0:00:03.18,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}لوگ{\c&HFFFFFF&} سب ساتھ
+Dialogue: 0,0:00:03.18,0:00:03.28,ViralKaraoke,,0,0,0,,لوگ {\c&H00D7FF&}سب{\c&HFFFFFF&} ساتھ
+Dialogue: 0,0:00:03.28,0:00:03.50,ViralKaraoke,,0,0,0,,لوگ سب {\c&H00D7FF&}ساتھ{\c&HFFFFFF&}
+Dialogue: 0,0:00:03.50,0:00:03.62,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}میں{\c&HFFFFFF&} نہ مجھے
+Dialogue: 0,0:00:03.62,0:00:03.72,ViralKaraoke,,0,0,0,,میں {\c&H00D7FF&}نہ{\c&HFFFFFF&} مجھے
+Dialogue: 0,0:00:03.72,0:00:03.92,ViralKaraoke,,0,0,0,,میں نہ {\c&H00D7FF&}مجھے{\c&HFFFFFF&}
+Dialogue: 0,0:00:03.92,0:00:04.14,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}مارنا{\c&HFFFFFF&} چاہدتے ہوئے
+Dialogue: 0,0:00:04.14,0:00:04.44,ViralKaraoke,,0,0,0,,مارنا {\c&H00D7FF&}چاہدتے{\c&HFFFFFF&} ہوئے
+Dialogue: 0,0:00:04.44,0:00:04.62,ViralKaraoke,,0,0,0,,مارنا چاہدتے {\c&H00D7FF&}ہوئے{\c&HFFFFFF&}
+Dialogue: 0,0:00:04.62,0:00:05.34,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}ملے{\c&HFFFFFF&} ہوئے تو
+Dialogue: 0,0:00:05.34,0:00:05.50,ViralKaraoke,,0,0,0,,ملے {\c&H00D7FF&}ہوئے{\c&HFFFFFF&} تو
+Dialogue: 0,0:00:05.50,0:00:05.60,ViralKaraoke,,0,0,0,,ملے ہوئے {\c&H00D7FF&}تو{\c&HFFFFFF&}
+Dialogue: 0,0:00:05.60,0:00:05.72,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}نہیں{\c&HFFFFFF&} ہے لیکن
+Dialogue: 0,0:00:05.72,0:00:06.00,ViralKaraoke,,0,0,0,,نہیں {\c&H00D7FF&}ہے{\c&HFFFFFF&} لیکن
+Dialogue: 0,0:00:06.00,0:00:06.48,ViralKaraoke,,0,0,0,,نہیں ہے {\c&H00D7FF&}لیکن{\c&HFFFFFF&}
+Dialogue: 0,0:00:06.48,0:00:06.74,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}مارنا{\c&HFFFFFF&} سرور چاہدتے
+Dialogue: 0,0:00:06.74,0:00:07.00,ViralKaraoke,,0,0,0,,مارنا {\c&H00D7FF&}سرور{\c&HFFFFFF&} چاہدتے
+Dialogue: 0,0:00:07.00,0:00:07.26,ViralKaraoke,,0,0,0,,مارنا سرور {\c&H00D7FF&}چاہدتے{\c&HFFFFFF&}
+Dialogue: 0,0:00:07.26,0:00:07.46,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}کریں{\c&HFFFFFF&} گا سمیل
+Dialogue: 0,0:00:07.46,0:00:07.64,ViralKaraoke,,0,0,0,,کریں {\c&H00D7FF&}گا{\c&HFFFFFF&} سمیل
+Dialogue: 0,0:00:08.20,0:00:08.68,ViralKaraoke,,0,0,0,,کریں گا {\c&H00D7FF&}سمیل{\c&HFFFFFF&}
+Dialogue: 0,0:00:11.57,0:00:12.05,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}سمیل{\c&HFFFFFF&} یہ آدیرات
+Dialogue: 0,0:00:12.76,0:00:13.60,ViralKaraoke,,0,0,0,,سمیل {\c&H00D7FF&}یہ{\c&HFFFFFF&} آدیرات
+Dialogue: 0,0:00:13.60,0:00:14.08,ViralKaraoke,,0,0,0,,سمیل یہ {\c&H00D7FF&}آدیرات{\c&HFFFFFF&}
+Dialogue: 0,0:00:14.08,0:00:14.22,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}کو{\c&HFFFFFF&} کس بات
+Dialogue: 0,0:00:14.22,0:00:14.60,ViralKaraoke,,0,0,0,,کو {\c&H00D7FF&}کس{\c&HFFFFFF&} بات
+Dialogue: 0,0:00:14.60,0:00:14.80,ViralKaraoke,,0,0,0,,کو کس {\c&H00D7FF&}بات{\c&HFFFFFF&}
+Dialogue: 0,0:00:14.80,0:00:14.94,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}کی{\c&HFFFFFF&} آزادی مانگ
+Dialogue: 0,0:00:14.94,0:00:15.36,ViralKaraoke,,0,0,0,,کی {\c&H00D7FF&}آزادی{\c&HFFFFFF&} مانگ
+Dialogue: 0,0:00:15.36,0:00:15.62,ViralKaraoke,,0,0,0,,کی آزادی {\c&H00D7FF&}مانگ{\c&HFFFFFF&}
+Dialogue: 0,0:00:15.62,0:00:15.78,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}رہے{\c&HFFFFFF&} ہیں ہاں
+Dialogue: 0,0:00:15.78,0:00:16.30,ViralKaraoke,,0,0,0,,رہے {\c&H00D7FF&}ہیں{\c&HFFFFFF&} ہاں
+Dialogue: 0,0:00:16.30,0:00:17.14,ViralKaraoke,,0,0,0,,رہے ہیں {\c&H00D7FF&}ہاں{\c&HFFFFFF&}
+Dialogue: 0,0:00:17.14,0:00:17.36,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}وہ{\c&HFFFFFF&} چھبیز جنوری
+Dialogue: 0,0:00:19.22,0:00:19.70,ViralKaraoke,,0,0,0,,وہ {\c&H00D7FF&}چھبیز{\c&HFFFFFF&} جنوری
+Dialogue: 0,0:00:19.70,0:00:19.94,ViralKaraoke,,0,0,0,,وہ چھبیز {\c&H00D7FF&}جنوری{\c&HFFFFFF&}
+Dialogue: 0,0:00:19.94,0:00:20.26,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}آرینہ{\c&HFFFFFF&} رہسل کر
+Dialogue: 0,0:00:20.26,0:00:20.62,ViralKaraoke,,0,0,0,,آرینہ {\c&H00D7FF&}رہسل{\c&HFFFFFF&} کر
+Dialogue: 0,0:00:20.62,0:00:20.72,ViralKaraoke,,0,0,0,,آرینہ رہسل {\c&H00D7FF&}کر{\c&HFFFFFF&}
+Dialogue: 0,0:00:20.72,0:00:21.22,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}رہتا{\c&HFFFFFF&} ہاں چھبیز
+Dialogue: 0,0:00:21.22,0:00:21.74,ViralKaraoke,,0,0,0,,رہتا {\c&H00D7FF&}ہاں{\c&HFFFFFF&} چھبیز
+Dialogue: 0,0:00:21.74,0:00:22.28,ViralKaraoke,,0,0,0,,رہتا ہاں {\c&H00D7FF&}چھبیز{\c&HFFFFFF&}
+Dialogue: 0,0:00:22.28,0:00:22.82,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}جنوری{\c&HFFFFFF&} وہ تو
+Dialogue: 0,0:00:22.82,0:00:23.76,ViralKaraoke,,0,0,0,,جنوری {\c&H00D7FF&}وہ{\c&HFFFFFF&} تو
+Dialogue: 0,0:00:24.08,0:00:24.22,ViralKaraoke,,0,0,0,,جنوری وہ {\c&H00D7FF&}تو{\c&HFFFFFF&}
+Dialogue: 0,0:00:24.22,0:00:24.46,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}گئی{\c&HFFFFFF&} کچھ دن
+Dialogue: 0,0:00:24.46,0:00:24.80,ViralKaraoke,,0,0,0,,گئی {\c&H00D7FF&}کچھ{\c&HFFFFFF&} دن
+Dialogue: 0,0:00:24.80,0:00:24.98,ViralKaraoke,,0,0,0,,گئی کچھ {\c&H00D7FF&}دن{\c&HFFFFFF&}
+Dialogue: 0,0:00:24.98,0:00:25.38,ViralKaraoke,,0,0,0,,{\c&H00D7FF&}پہلیں{\c&HFFFFFF&}

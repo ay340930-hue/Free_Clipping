@@ -1,148 +1,276 @@
-import os
-import sys
+
 import argparse
 import json
 import re
 
+
 HOOK_KEYWORDS = [
-    "secret", "insane", "crazy", "never", "always", "shocking", "truth", "why",
-    "how", "wait", "look", "stop", "mistake", "worst", "best", "unbelievable",
-    "exposed", "money", "win", "lost", "fail", "omg", "woah", "warning"
+    "secret", "insane", "crazy", "never", "always", "shocking",
+    "truth", "why", "how", "wait", "look", "stop", "mistake",
+    "worst", "best", "unbelievable", "exposed", "money", "win",
+    "lost", "fail", "omg", "woah", "warning", "imagine",
+    "actually", "because", "important", "problem", "solution"
 ]
 
+
 def score_text_hook(text: str) -> float:
-    """Scores how punchy, curiosity-inducing, or dramatic the opening 3 seconds are."""
-    score = 1.0
     text_lower = text.lower()
-    
-    # Check for hook words
-    for kw in HOOK_KEYWORDS:
-        if kw in text_lower:
+    score = 1.0
+
+    for keyword in HOOK_KEYWORDS:
+        pattern = r"\b" + re.escape(keyword) + r"\b"
+        if re.search(pattern, text_lower):
             score += 1.5
-            
-    # Check for questions
+
     if "?" in text:
         score += 2.0
-        
-    # Check for exclamations
+
     if "!" in text:
         score += 1.5
 
-    # Short punchy sentences score higher
     words = text.split()
-    if 3 <= len(words) <= 12:
+
+    if 3 <= len(words) <= 15:
         score += 1.0
 
     return score
 
-def select_viral_clips(transcript_json: str, min_duration: float = 25.0, max_duration: float = 55.0, count: int = 3) -> list:
-    """
-    Scans the transcript to find high-retention segments between min_duration and max_duration.
-    Prioritizes strong hooks, emotional peaks, curiosity gaps, and ensures sentence boundaries.
-    """
-    with open(transcript_json, "r", encoding="utf-8") as f:
-        segments = json.load(f)
 
-    if not segments:
-        print("[ViralSelector] Warning: Empty transcript segments.")
+def select_viral_clips(
+    transcript_json: str,
+    min_duration: float = 25.0,
+    max_duration: float = 55.0,
+    count: int = 3
+) -> list:
+
+    with open(transcript_json, "r", encoding="utf-8") as file:
+        segments = json.load(file)
+
+    if not isinstance(segments, list) or not segments:
+        print("[ViralSelector] Transcript is empty or invalid.")
+        return []
+
+    if count <= 0 or min_duration <= 0 or max_duration < min_duration:
+        raise ValueError("Invalid clip count or duration settings.")
+
+    # Validate and clean transcript segments.
+    valid_segments = []
+
+    for segment in segments:
+        try:
+            start = float(segment["start"])
+            end = float(segment["end"])
+            text = str(segment.get("text", "")).strip()
+
+            if end > start and text:
+                valid_segments.append({
+                    "start": start,
+                    "end": end,
+                    "text": text
+                })
+
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    valid_segments.sort(key=lambda item: item["start"])
+
+    if not valid_segments:
+        print("[ViralSelector] No valid transcript segments.")
         return []
 
     candidates = []
-    num_segs = len(segments)
 
-    # Slide a window across segments
-    for i in range(num_segs):
-        start_seg = segments[i]
-        start_time = start_seg["start"]
-        hook_text = start_seg["text"].strip()
-        hook_score = score_text_hook(hook_text)
+    # Generate multiple possible clip windows.
+    for i in range(len(valid_segments)):
 
-        # Accumulate segments until target duration window
-        accum_text = []
-        for j in range(i, num_segs):
-            curr_seg = segments[j]
-            accum_text.append(curr_seg["text"].strip())
-            curr_duration = curr_seg["end"] - start_time
-            
-            if curr_duration >= min_duration:
-                if curr_duration <= max_duration:
-                    # Clean sentence boundary check (ends with . ? or !)
-                    end_text = curr_seg["text"].strip()
-                    ends_cleanly = bool(re.search(r'[\.\?\!]$', end_text)) or j == num_segs - 1
-                    
-                    full_segment_text = " ".join(accum_text)
-                    # Compute engagement score
-                    total_words = len(full_segment_text.split())
-                    wpm = (total_words / curr_duration) * 60.0
-                    pacing_score = 1.0 if 120 <= wpm <= 180 else 0.7
-                    
-                    final_score = (hook_score * 2.5) + pacing_score + (0.5 if ends_cleanly else 0.0)
-                    
-                    candidates.append({
-                        "start": round(start_time, 2),
-                        "end": round(curr_seg["end"], 2),
-                        "duration": round(curr_duration, 2),
-                        "hook": hook_text,
-                        "full_text": full_segment_text,
-                        "score": round(final_score, 2),
-                        "ends_cleanly": ends_cleanly
-                    })
-                else:
-                    # Exceeded max duration
+        start_time = valid_segments[i]["start"]
+        hook_text = valid_segments[i]["text"]
+
+        accumulated_text = []
+
+        for j in range(i, len(valid_segments)):
+
+            current = valid_segments[j]
+
+            # Avoid combining unrelated segments with large transcript gaps.
+            if j > i:
+                gap = current["start"] - valid_segments[j - 1]["end"]
+
+                if gap > 3:
                     break
 
-    # Sort candidates by score descending
-    candidates.sort(key=lambda x: x["score"], reverse=True)
+            accumulated_text.append(current["text"])
 
-    # Select top non-overlapping clips
+            duration = current["end"] - start_time
+
+            if duration < min_duration:
+                continue
+
+            if duration > max_duration:
+                break
+
+            full_text = " ".join(accumulated_text)
+
+            word_count = len(full_text.split())
+            words_per_minute = (word_count / duration) * 60
+
+            pacing_score = (
+                1.5 if 110 <= words_per_minute <= 190
+                else 0.7
+            )
+
+            hook_score = score_text_hook(hook_text)
+
+            # Score the entire segment for engagement.
+            content_score = score_text_hook(full_text) * 0.25
+
+            end_text = current["text"].strip()
+
+            clean_ending = bool(
+                re.search(r"[.!?]$", end_text)
+            )
+
+            ending_score = 1.0 if clean_ending else 0.0
+
+            final_score = (
+                hook_score * 2
+                + content_score
+                + pacing_score
+                + ending_score
+            )
+
+            candidates.append({
+                "start": round(start_time, 2),
+                "end": round(current["end"], 2),
+                "duration": round(duration, 2),
+                "hook": hook_text,
+                "full_text": full_text,
+                "score": round(final_score, 2),
+                "ends_cleanly": clean_ending
+            })
+
+    # Remove duplicate time windows.
+    unique_candidates = {}
+
+    for candidate in candidates:
+        key = (
+            candidate["start"],
+            candidate["end"]
+        )
+
+        existing = unique_candidates.get(key)
+
+        if existing is None or candidate["score"] > existing["score"]:
+            unique_candidates[key] = candidate
+
+    candidates = list(unique_candidates.values())
+
+    candidates.sort(
+        key=lambda item: item["score"],
+        reverse=True
+    )
+
+    # Select non-overlapping clips with a small gap.
     selected = []
-    for cand in candidates:
+    minimum_gap = 5.0
+
+    for candidate in candidates:
+
         if len(selected) >= count:
             break
-        
-        # Check overlap with already selected
-        overlap = False
-        for s in selected:
-            # Overlap if intervals intersect significantly
-            if max(cand["start"], s["start"]) < min(cand["end"], s["end"]):
-                overlap = True
+
+        overlaps = False
+
+        for chosen in selected:
+
+            gap = max(
+                candidate["start"] - chosen["end"],
+                chosen["start"] - candidate["end"],
+                0
+            )
+
+            if gap < minimum_gap:
+                overlaps = True
                 break
-        
-        if not overlap:
-            idx = len(selected) + 1
-            # Generate viral metadata
-            hook_words = cand["hook"].split()[:5]
-            title_slug = " ".join(hook_words).replace('"', '').replace("'", "")
-            cand["clip_name"] = f"clip_{idx}.mp4"
-            cand["viral_title"] = f"{title_slug.upper()} 🤯 #Shorts"
-            cand["hashtags"] = ["#Shorts", "#Viral", "#Trending", "#MustWatch", "#Relatable"]
-            selected.append(cand)
 
-    # If count not met (e.g. short video), pick best remaining even if slight overlap
-    if len(selected) < count and candidates:
-        for cand in candidates:
-            if cand not in selected:
-                cand["clip_name"] = f"clip_{len(selected) + 1}.mp4"
-                cand["viral_title"] = f"WATCH THIS: {cand['hook'][:30]}... 🔥"
-                cand["hashtags"] = ["#Shorts", "#Viral", "#ForYou", "#Explore", "#Trending"]
-                selected.append(cand)
-                if len(selected) >= count:
-                    break
+        if overlaps:
+            continue
 
-    print(f"[ViralSelector] Selected {len(selected)} high-retention moments from {len(candidates)} candidates.")
+        selected.append(candidate)
+
+    # Sort selected clips chronologically for easier viewing.
+    selected.sort(key=lambda item: item["start"])
+
+    # Assign final metadata and unique filenames.
+    for index, clip in enumerate(selected, start=1):
+
+        hook_words = clip["hook"].split()[:6]
+        title = " ".join(hook_words)
+
+        clip["clip_name"] = f"clip_{index}.mp4"
+        clip["viral_title"] = (
+            f"{title.upper()} 🤯 #Shorts"
+        )
+
+        clip["hashtags"] = [
+            "#Shorts",
+            "#Viral",
+            "#Trending",
+            "#MustWatch",
+            "#Relatable"
+        ]
+
+    print("\n========== VIRAL SELECTION ==========")
+    print("Total candidates:", len(candidates))
+    print("Requested clips:", count)
+    print("Selected clips:", len(selected))
+
+    for index, clip in enumerate(selected, start=1):
+        print(
+            f"Clip {index}: "
+            f"{clip['start']}s - {clip['end']}s "
+            f"| Score: {clip['score']}"
+        )
+
+    print("=====================================\n")
+
     return selected
 
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Identify high-retention viral moments from transcript")
-    parser.add_argument("--transcript", required=True, help="Transcript JSON path")
-    parser.add_argument("--output-json", required=True, help="Output clips selection JSON")
-    parser.add_argument("--min-dur", type=float, default=25.0, help="Min duration in seconds")
-    parser.add_argument("--max-dur", type=float, default=55.0, help="Max duration in seconds")
-    parser.add_argument("--count", type=int, default=3, help="Number of clips to select")
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument("--transcript", required=True)
+    parser.add_argument("--output-json", required=True)
+
+    parser.add_argument("--min-dur", type=float, default=25.0)
+    parser.add_argument("--max-dur", type=float, default=55.0)
+    parser.add_argument("--count", type=int, default=3)
 
     args = parser.parse_args()
-    clips = select_viral_clips(args.transcript, args.min_dur, args.max_dur, args.count)
-    with open(args.output_json, "w", encoding="utf-8") as f:
-        json.dump(clips, f, indent=2, ensure_ascii=False)
-    print(f"[ViralSelector] Saved selection to {args.output_json}")
 
+    clips = select_viral_clips(
+        args.transcript,
+        args.min_dur,
+        args.max_dur,
+        args.count
+    )
+
+    with open(
+        args.output_json,
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            clips,
+            file,
+            indent=2,
+            ensure_ascii=False
+        )
+
+    print(
+        f"[ViralSelector] Saved {len(clips)} clips "
+        f"to {args.output_json}"
+    )
