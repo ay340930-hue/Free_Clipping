@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://freeclipping.netlify.app/sitemap.xml
