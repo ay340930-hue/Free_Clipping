@@ -29,25 +29,16 @@ import { useAuth } from "./AuthContext";
 import AuthPage from "./AuthPage";
 import Pricing from "./Pricing";
 import LegalPages from "./LegalPages";
-
-// ==========================================
-// BACKEND CONFIGURATION
-// ==========================================
-
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
-
+import PublicHome from "./PublicHome";
+import { API_BASE, buildApiUrl } from "./config";
 
 // ==========================================
 // HELPER FUNCTIONS
 // ==========================================
 
 function getClipUrl(path) {
-  if (!path) return "";
-  return new URL(path, `${API_BASE}/`).toString();
+  return buildApiUrl(path);
 }
-
 
 function formatTime(value) {
   if (typeof value === "string") return value;
@@ -62,7 +53,6 @@ function formatTime(value) {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-
 function formatDate(value) {
   if (!value) return "Date unavailable";
 
@@ -74,7 +64,6 @@ function formatDate(value) {
 
   return date.toLocaleString();
 }
-
 
 function isValidYouTubeUrl(value) {
   try {
@@ -384,7 +373,6 @@ function Dashboard() {
       setSource(data.source || null);
       setStatus("success");
 
-      // Refresh usage and saved history after generation.
       await Promise.all([
         loadUsage(),
         loadMyClips()
@@ -426,7 +414,6 @@ function Dashboard() {
       <div className="ambient ambient-one" />
       <div className="ambient ambient-two" />
 
-
       {/* NAVBAR */}
 
       <header className="topbar">
@@ -442,7 +429,6 @@ function Dashboard() {
           </span>
 
         </a>
-
 
         <nav className="nav-links">
 
@@ -472,7 +458,6 @@ function Dashboard() {
 
         </nav>
 
-
         <div className="account-menu">
 
           <span>
@@ -492,9 +477,7 @@ function Dashboard() {
       </header>
 
 
-
       <main>
-
 
         {/* HERO */}
 
@@ -539,7 +522,6 @@ function Dashboard() {
         </section>
 
 
-
         {/* USAGE DASHBOARD */}
 
         <section className="usage-section" aria-label="Clip usage">
@@ -563,7 +545,6 @@ function Dashboard() {
 
           </div>
 
-
           {usageError && (
             <div className="message error-message" role="alert">
               <AlertCircle size={17} />
@@ -571,13 +552,11 @@ function Dashboard() {
             </div>
           )}
 
-
           {usageLoading && !usage && (
             <div className="usage-loading">
               Loading your usage...
             </div>
           )}
-
 
           {usage && (
 
@@ -603,7 +582,6 @@ function Dashboard() {
 
                 </article>
 
-
                 <article className="usage-card">
 
                   <span className="usage-card-label">
@@ -621,7 +599,6 @@ function Dashboard() {
                   </span>
 
                 </article>
-
 
                 <article className="usage-card">
 
@@ -644,7 +621,6 @@ function Dashboard() {
                 </article>
 
               </div>
-
 
               {!usage.unlimited && (
 
@@ -685,7 +661,6 @@ function Dashboard() {
 
               )}
 
-
               {usage.unlimited && (
 
                 <p className="usage-unlimited-note">
@@ -702,10 +677,7 @@ function Dashboard() {
         </section>
 
 
-
-        {/* ======================================
-            MY CLIPS SECTION
-        ====================================== */}
+        {/* MY CLIPS SECTION */}
 
         <section className="my-clips-section" id="my-clips">
 
@@ -728,7 +700,6 @@ function Dashboard() {
 
             </div>
 
-
             <button
               type="button"
               className="my-clips-refresh"
@@ -747,7 +718,6 @@ function Dashboard() {
 
           </div>
 
-
           {myClipsError && (
 
             <div className="message error-message" role="alert">
@@ -756,7 +726,6 @@ function Dashboard() {
             </div>
 
           )}
-
 
           {myClipsLoading && (
 
@@ -769,7 +738,6 @@ function Dashboard() {
             </div>
 
           )}
-
 
           {!myClipsLoading && myClips.length === 0 && !myClipsError && (
 
@@ -794,7 +762,6 @@ function Dashboard() {
 
           )}
 
-
           {!myClipsLoading && myClips.length > 0 && (
 
             <>
@@ -802,7 +769,6 @@ function Dashboard() {
               <div className="my-clips-count">
                 {myClips.length} saved clip{myClips.length !== 1 ? "s" : ""}
               </div>
-
 
               <div className="clips-grid">
 
@@ -841,13 +807,11 @@ function Dashboard() {
 
                       </div>
 
-
                       <div className="clip-info">
 
                         <h3>
                           {clip.title || `Saved clip ${index + 1}`}
                         </h3>
-
 
                         <div className="my-clip-meta">
 
@@ -857,7 +821,6 @@ function Dashboard() {
                           </span>
 
                         </div>
-
 
                         {clip.source_url && (
 
@@ -876,7 +839,6 @@ function Dashboard() {
 
                         )}
 
-
                         <div className="clip-actions">
 
                           <a
@@ -890,7 +852,6 @@ function Dashboard() {
 
                           </a>
 
-
                           <a
                             className="download-link"
                             href={downloadUrl}
@@ -900,7 +861,6 @@ function Dashboard() {
                             Download
 
                           </a>
-
 
                           <button
                             type="button"
@@ -940,7 +900,6 @@ function Dashboard() {
         </section>
 
 
-
         {/* CLIP GENERATOR */}
 
         <section className="creator-card" id="creator">
@@ -967,13 +926,11 @@ function Dashboard() {
 
           </div>
 
-
           <form onSubmit={handleGenerate}>
 
             <label className="field-label" htmlFor="video-url">
               YouTube video URL
             </label>
-
 
             <div
               className={`url-input-wrap ${
@@ -993,7 +950,6 @@ function Dashboard() {
                 required
               />
 
-
               {validUrl && (
                 <CheckCircle2
                   className="valid-icon"
@@ -1002,7 +958,6 @@ function Dashboard() {
               )}
 
             </div>
-
 
             <div className="options-grid">
 
@@ -1026,7 +981,6 @@ function Dashboard() {
                 </select>
 
               </div>
-
 
               <div>
 
@@ -1058,7 +1012,6 @@ function Dashboard() {
 
             </div>
 
-
             <label className="toggle-row">
 
               <span className="toggle-copy">
@@ -1074,7 +1027,6 @@ function Dashboard() {
 
               </span>
 
-
               <input
                 type="checkbox"
                 checked={captions}
@@ -1085,7 +1037,6 @@ function Dashboard() {
 
             </label>
 
-
             {error && (
 
               <div className="message error-message">
@@ -1095,7 +1046,6 @@ function Dashboard() {
 
             )}
 
-
             {status === "success" && (
 
               <div className="message success-message">
@@ -1104,7 +1054,6 @@ function Dashboard() {
               </div>
 
             )}
-
 
             <button
               className="generate-button"
@@ -1131,7 +1080,6 @@ function Dashboard() {
 
             </button>
 
-
             <p className="fine-print">
 
               <ShieldCheck size={13} />
@@ -1144,7 +1092,6 @@ function Dashboard() {
           </form>
 
         </section>
-
 
 
         {/* LOADING SECTION */}
@@ -1167,7 +1114,6 @@ function Dashboard() {
           </section>
 
         )}
-
 
 
         {/* NEWLY GENERATED CLIPS */}
@@ -1195,13 +1141,11 @@ function Dashboard() {
 
             </div>
 
-
             {source?.title && (
               <p className="source-title">
                 Source: {source.title}
               </p>
             )}
-
 
             <div className="clips-grid">
 
@@ -1244,7 +1188,6 @@ function Dashboard() {
 
                     </div>
 
-
                     <div className="clip-info">
 
                       <h3>
@@ -1265,7 +1208,6 @@ function Dashboard() {
                           </a>
 
                         )}
-
 
                         {clip.downloadUrl && (
 
@@ -1296,7 +1238,6 @@ function Dashboard() {
         )}
 
 
-
         {/* HOW IT WORKS */}
 
         <section className="how-section" id="how-it-works">
@@ -1313,7 +1254,6 @@ function Dashboard() {
             A straightforward workflow to help you create
             more from every video.
           </p>
-
 
           <div className="steps-grid">
 
@@ -1333,7 +1273,6 @@ function Dashboard() {
 
             </div>
 
-
             <div className="step-card">
 
               <span className="step-icon">
@@ -1350,7 +1289,6 @@ function Dashboard() {
 
             </div>
 
-
             <div className="step-card">
 
               <span className="step-icon">
@@ -1366,7 +1304,6 @@ function Dashboard() {
               </p>
 
             </div>
-
 
             <div className="step-card">
 
@@ -1389,7 +1326,6 @@ function Dashboard() {
         </section>
 
       </main>
-
 
 
       {/* FOOTER */}
@@ -1417,7 +1353,8 @@ function Dashboard() {
         >
           Open-source project <ArrowUpRight size={13} />
         </a>
-       <LegalPages />
+
+        <LegalPages />
 
       </footer>
 
@@ -1436,6 +1373,8 @@ function App() {
 
   const { user, loading } = useAuth();
 
+  const [showAuth, setShowAuth] = useState(false);
+
   if (loading) {
 
     return (
@@ -1452,13 +1391,34 @@ function App() {
 
   }
 
-  if (!user) {
-    return <AuthPage />;
+  // Logged-in visitors see the dashboard.
+  if (user) {
+    return <Dashboard />;
   }
 
-  return <Dashboard />;
+  // Logged-out visitors see the public homepage.
+  if (!showAuth) {
+
+    return (
+
+      <PublicHome
+        onLogin={() => setShowAuth(true)}
+        onGetStarted={() => setShowAuth(true)}
+      />
+
+    );
+
+  }
+
+  // Visitors can login or register.
+  return (
+
+    <AuthPage
+      onBack={() => setShowAuth(false)}
+    />
+
+  );
 
 }
-
 
 export default App;

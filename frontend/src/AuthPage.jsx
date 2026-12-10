@@ -13,9 +13,10 @@ import {
   Eye,
   EyeOff,
   ShieldCheck,
+  ArrowLeft,
 } from "lucide-react";
 
-export default function AuthPage() {
+export default function AuthPage({ onBack }) {
   const { login, register } = useAuth();
 
   const [isRegister, setIsRegister] = useState(false);
@@ -106,6 +107,17 @@ export default function AuthPage() {
       <main className="auth-main">
 
         <div className="auth-card">
+
+          {onBack && (
+            <button
+              type="button"
+              className="auth-back-button"
+              onClick={onBack}
+            >
+              <ArrowLeft size={16} />
+              Back to home
+            </button>
+          )}
 
           <div className="auth-icon">
             <Sparkles size={25} />
@@ -279,6 +291,7 @@ export default function AuthPage() {
         </p>
 
       </main>
+
     </div>
   );
 }

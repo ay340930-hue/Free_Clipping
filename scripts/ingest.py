@@ -31,10 +31,17 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
 
     print(f"[Ingest] Fetching: {input_source}")
 
-    venv_scripts = os.path.join(sys.prefix, "Scripts")
-    os.environ["PATH"] = (
-        venv_scripts + os.pathsep + os.environ.get("PATH", "")
-    )
+    extra_paths = [
+        os.path.join(sys.prefix, "Scripts"),
+        os.path.join(sys.prefix, "bin"),
+        str(Path.home() / ".deno" / "bin"),
+    ]
+    current_path = os.environ.get("PATH", "")
+    path_parts = current_path.split(os.pathsep) if current_path else []
+    for candidate in reversed(extra_paths):
+        if os.path.isdir(candidate) and candidate not in path_parts:
+            path_parts.insert(0, candidate)
+    os.environ["PATH"] = os.pathsep.join(path_parts)
 
     try:
         import yt_dlp
@@ -55,6 +62,7 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
         "merge_output_format": "mp4",
 
         "noplaylist": True,
+        "js_runtimes": {"deno": {}, "node": {}},
 
         # Do not download subtitles.
         "writesubtitles": False,

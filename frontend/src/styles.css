@@ -1557,3 +1557,20 @@ footer>a:last-child {
     opacity: 0.5;
     cursor: not-allowed;
 }
+.auth-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 20px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: #a5a5b5;
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.auth-back-button:hover {
+  color: #a3ff65;
+}
