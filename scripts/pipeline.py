@@ -4,6 +4,37 @@ import argparse
 import json
 import shutil
 import subprocess
+from collections import deque
+
+
+def _run_step(cmd: list, step_label: str):
+    """Runs a pipeline subprocess while streaming logs and surfacing clean error messages."""
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+    recent_lines = deque(maxlen=40)
+    if proc.stdout is not None:
+        for line in proc.stdout:
+            print(line, end="")
+            stripped = line.strip()
+            if stripped:
+                recent_lines.append(stripped)
+
+    return_code = proc.wait()
+    if return_code != 0:
+        for line in reversed(recent_lines):
+            if line.startswith("RuntimeError:"):
+                raise RuntimeError(line[len("RuntimeError:"):].strip())
+        for line in reversed(recent_lines):
+            if line.startswith("ERROR:"):
+                raise RuntimeError(line[len("ERROR:"):].strip())
+        raise RuntimeError(f"{step_label} failed (exit code {return_code}).")
 
 def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_dur: float = 55.0,
                  framing_mode: str = "auto", fps: int = 60, scan_duration: float = 1200.0, cleanup: bool = True):
@@ -39,12 +70,12 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
     print("\n[Step 1/5] Ingesting media source...")
     ingest_script = os.path.join(scripts_dir, "ingest.py")
     ingest_meta = os.path.join(temp_dir, "ingest_metadata.json")
-    subprocess.run([
+    _run_step([
         python_exe, ingest_script,
         "--input", url_or_path,
         "--output-dir", temp_dir,
         "--json-out", ingest_meta
-    ], check=True)
+    ], "Media ingestion")
 
     with open(ingest_meta, "r", encoding="utf-8") as f:
         meta = json.load(f)
@@ -66,20 +97,20 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
     if sub_fallback and os.path.exists(sub_fallback):
         cmd_transcribe.extend(["--subtitle-fallback", sub_fallback])
 
-    subprocess.run(cmd_transcribe, check=True)
+    _run_step(cmd_transcribe, "Audio transcription")
 
     # 3. VIRAL SCORING & SELECTION
     print("\n[Step 3/5] Selecting top viral retention moments...")
     selector_script = os.path.join(scripts_dir, "viral_selector.py")
     selection_json = os.path.join(temp_dir, "selected_clips.json")
-    subprocess.run([
+    _run_step([
         python_exe, selector_script,
         "--transcript", transcript_json,
         "--output-json", selection_json,
         "--min-dur", str(min_dur),
         "--max-dur", str(max_dur),
         "--count", str(count)
-    ], check=True)
+    ], "Viral clip selection")
 
     with open(selection_json, "r", encoding="utf-8") as f:
         selected_clips = json.load(f)
@@ -101,7 +132,7 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
 
         # Smart Crop
         print(f"-> Smart 9:16 Cropping & Face Tracking (Mode: {framing_mode})...")
-        subprocess.run([
+        _run_step([
             python_exe, smart_crop_script,
             "--input", video_path,
             "--output", cropped_temp,
@@ -109,11 +140,11 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
             "--end", str(clip["end"]),
             "--fps", str(fps),
             "--mode", framing_mode
-        ], check=True)
+        ], "Smart video cropping")
 
         # Render Captions
         print(f"-> Generating & Burning Word-by-Word Karaoke Subtitles...")
-        subprocess.run([
+        _run_step([
             python_exe, render_captions_script,
             "--video", cropped_temp,
             "--transcript", transcript_json,
@@ -121,7 +152,7 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
             "--start", str(clip["start"]),
             "--end", str(clip["end"]),
             "--fps", str(fps)
-        ], check=True)
+        ], "Caption rendering")
 
         # Verification
         if os.path.exists(final_clip_path) and os.path.getsize(final_clip_path) > 1024:

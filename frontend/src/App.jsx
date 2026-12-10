@@ -22,7 +22,9 @@ import {
   Trash2,
   History,
   RefreshCw,
-  ExternalLink
+  ExternalLink,
+  Upload,
+  Film
 } from "lucide-react";
 
 import { useAuth } from "./AuthContext";
@@ -65,6 +67,12 @@ function formatDate(value) {
   return date.toLocaleString();
 }
 
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
 function isValidYouTubeUrl(value) {
   try {
     const url = new URL(value);
@@ -91,7 +99,9 @@ function Dashboard() {
 
   const { user, logout } = useAuth();
 
+  const [inputMode, setInputMode] = useState("url");
   const [videoUrl, setVideoUrl] = useState("");
+  const [selectedFile, setSelectedFile] = useState(null);
   const [clipCount, setClipCount] = useState("3");
   const [aspectRatio, setAspectRatio] = useState("9:16");
   const [captions, setCaptions] = useState(true);
@@ -316,8 +326,13 @@ function Dashboard() {
     setClips([]);
     setSource(null);
 
-    if (!validUrl) {
+    if (inputMode === "url" && !validUrl) {
       setError("Please paste a valid YouTube video URL.");
+      return;
+    }
+
+    if (inputMode === "upload" && !selectedFile) {
+      setError("Please choose an MP4, MOV, MKV, or WEBM video file.");
       return;
     }
 
@@ -325,22 +340,41 @@ function Dashboard() {
 
     try {
 
-      const response = await fetch(
-        `${API_BASE}/api/clips/generate`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            url: videoUrl.trim(),
-            clipCount: Number(clipCount),
-            aspectRatio,
-            captions
-          })
-        }
-      );
+      let response;
+
+      if (inputMode === "upload") {
+        const formData = new FormData();
+        formData.append("file", selectedFile);
+        formData.append("clipCount", String(Number(clipCount)));
+        formData.append("aspectRatio", aspectRatio);
+        formData.append("captions", String(captions));
+
+        response = await fetch(
+          `${API_BASE}/api/clips/generate-upload`,
+          {
+            method: "POST",
+            credentials: "include",
+            body: formData
+          }
+        );
+      } else {
+        response = await fetch(
+          `${API_BASE}/api/clips/generate`,
+          {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              url: videoUrl.trim(),
+              clipCount: Number(clipCount),
+              aspectRatio,
+              captions
+            })
+          }
+        );
+      }
 
       const data = await response.json().catch(() => ({}));
 
@@ -912,52 +946,133 @@ function Dashboard() {
                 CLIP GENERATOR
               </div>
 
-              <h2>Start with a video link</h2>
+              <h2>Start with a video</h2>
 
               <p>
-                Paste a YouTube URL to prepare your clips.
+                Paste a YouTube URL or upload an MP4 video to prepare your clips.
               </p>
 
             </div>
 
             <div className="youtube-badge">
-              <Youtube size={20} />
+              {inputMode === "upload" ? <Film size={20} /> : <Youtube size={20} />}
             </div>
 
           </div>
 
           <form onSubmit={handleGenerate}>
 
-            <label className="field-label" htmlFor="video-url">
-              YouTube video URL
-            </label>
+            <div className="source-mode-tabs" role="tablist" aria-label="Video source">
 
-            <div
-              className={`url-input-wrap ${
-                videoUrl && !validUrl ? "invalid" : ""
-              }`}
-            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === "url"}
+                className={`source-mode-tab ${inputMode === "url" ? "active" : ""}`}
+                onClick={() => {
+                  setInputMode("url");
+                  setError("");
+                }}
+              >
+                <Youtube size={15} />
+                YouTube URL
+              </button>
 
-              <Link2 size={18} />
-
-              <input
-                id="video-url"
-                type="url"
-                placeholder="https://www.youtube.com/watch?v=..."
-                value={videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
-                autoComplete="url"
-                required
-              />
-
-              {validUrl && (
-                <CheckCircle2
-                  className="valid-icon"
-                  size={18}
-                />
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === "upload"}
+                className={`source-mode-tab ${inputMode === "upload" ? "active" : ""}`}
+                onClick={() => {
+                  setInputMode("upload");
+                  setError("");
+                }}
+              >
+                <Upload size={15} />
+                Upload Video
+              </button>
 
             </div>
+
+            {inputMode === "url" ? (
+              <>
+                <label className="field-label" htmlFor="video-url">
+                  YouTube video URL
+                </label>
+
+                <div
+                  className={`url-input-wrap ${
+                    videoUrl && !validUrl ? "invalid" : ""
+                  }`}
+                >
+
+                  <Link2 size={18} />
+
+                  <input
+                    id="video-url"
+                    type="url"
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    value={videoUrl}
+                    onChange={(e) => setVideoUrl(e.target.value)}
+                    autoComplete="url"
+                    required
+                  />
+
+                  {validUrl && (
+                    <CheckCircle2
+                      className="valid-icon"
+                      size={18}
+                    />
+                  )}
+
+                </div>
+              </>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="video-file">
+                  Upload video file (MP4, MOV, MKV, WEBM)
+                </label>
+
+                <label
+                  className={`upload-dropzone ${selectedFile ? "has-file" : ""}`}
+                  htmlFor="video-file"
+                >
+                  <input
+                    id="video-file"
+                    type="file"
+                    accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      setSelectedFile(file);
+                      setError("");
+                    }}
+                  />
+
+                  <Upload size={18} />
+
+                  <div className="upload-dropzone-text">
+                    {selectedFile ? (
+                      <>
+                        <strong>{selectedFile.name}</strong>
+                        <small>{formatFileSize(selectedFile.size)} • Ready to clip</small>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Choose a video file from your device</strong>
+                        <small>MP4, MOV, MKV, or WEBM (up to 500 MB)</small>
+                      </>
+                    )}
+                  </div>
+
+                  {selectedFile && (
+                    <CheckCircle2
+                      className="valid-icon"
+                      size={18}
+                    />
+                  )}
+                </label>
+              </>
+            )}
 
             <div className="options-grid">
 

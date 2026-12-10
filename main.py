@@ -24,7 +24,10 @@ from fastapi import (
     HTTPException,
     Response,
     Request,
-    Depends
+    Depends,
+    File,
+    Form,
+    UploadFile
 )
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -44,6 +47,12 @@ BASE_DIR = Path(__file__).resolve().parent
 
 FINAL_DIR = BASE_DIR / "final_clips"
 FINAL_DIR.mkdir(parents=True, exist_ok=True)
+
+TEMP_DIR = BASE_DIR / "temp_work"
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "500")))
+ALLOWED_UPLOAD_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
 
 
 # ==========================================
@@ -1209,35 +1218,27 @@ def delete_saved_clip(
 
 
 # ==========================================
-# 22. GENERATE VIDEO CLIPS
+# 22. GENERATE VIDEO CLIPS (SHARED + ROUTES)
 # ==========================================
 
-@app.post("/api/clips/generate")
-def generate_clips(
-    request: GenerateRequest,
-    user: dict = Depends(get_current_user)
+def _execute_clip_generation(
+    user: dict,
+    source_input: str,
+    source_url_record: str,
+    source_title: str,
+    clip_count: int,
+    aspect_ratio: str,
+    captions: bool
 ):
-
     check_clips_database()
 
-    parsed_url = urlparse(request.url)
-
-    if (
-        parsed_url.scheme not in ["http", "https"]
-        or not parsed_url.netloc
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Please provide a valid video URL."
-        )
-
-    if request.aspectRatio != "9:16":
+    if aspect_ratio != "9:16":
         raise HTTPException(
             status_code=400,
             detail="Currently, only 9:16 vertical clips are supported."
         )
 
-    if not request.captions:
+    if not captions:
         raise HTTPException(
             status_code=400,
             detail="Caption disabling is not supported yet."
@@ -1245,7 +1246,7 @@ def generate_clips(
 
     reservation = reserve_clip_quota(
         user,
-        request.clipCount
+        clip_count
     )
 
     reserved_count = reservation["reserved"]
@@ -1257,12 +1258,12 @@ def generate_clips(
     try:
 
         print(
-            f"Starting clipping for user {user['_id']}: {request.url}"
+            f"Starting clipping for user {user['_id']}: {source_input}"
         )
 
         results = run_pipeline(
-            url_or_path=request.url,
-            count=request.clipCount,
+            url_or_path=source_input,
+            count=clip_count,
             min_dur=25,
             max_dur=55,
             framing_mode="auto",
@@ -1315,7 +1316,7 @@ def generate_clips(
                     "clip_name",
                     f"Clip {index}"
                 ),
-                "source_url": request.url,
+                "source_url": source_url_record,
                 "filename": stored_filename,
                 "start_time": start,
                 "end_time": end,
@@ -1346,7 +1347,7 @@ def generate_clips(
                 detail="Generated video files could not be found."
             )
 
-        if len(clips) > request.clipCount:
+        if len(clips) > clip_count:
             raise HTTPException(
                 status_code=500,
                 detail="Pipeline returned more clips than requested."
@@ -1392,7 +1393,7 @@ def generate_clips(
         return {
             "success": True,
             "source": {
-                "title": "Processed video",
+                "title": source_title,
                 "thumbnailUrl": None
             },
             "clips": clips,
@@ -1454,6 +1455,107 @@ def generate_clips(
             status_code=500,
             detail=f"Video processing failed: {str(error)}"
         )
+
+
+@app.post("/api/clips/generate")
+def generate_clips(
+    request: GenerateRequest,
+    user: dict = Depends(get_current_user)
+):
+
+    check_clips_database()
+
+    parsed_url = urlparse(request.url)
+
+    if (
+        parsed_url.scheme not in ["http", "https"]
+        or not parsed_url.netloc
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a valid video URL."
+        )
+
+    return _execute_clip_generation(
+        user=user,
+        source_input=request.url,
+        source_url_record=request.url,
+        source_title="Processed video",
+        clip_count=request.clipCount,
+        aspect_ratio=request.aspectRatio,
+        captions=request.captions
+    )
+
+
+@app.post("/api/clips/generate-upload")
+async def generate_clips_from_upload(
+    file: UploadFile = File(...),
+    clipCount: int = Form(default=3, ge=1, le=10),
+    aspectRatio: str = Form(default="9:16"),
+    captions: bool = Form(default=True),
+    user: dict = Depends(get_current_user)
+):
+
+    check_clips_database()
+
+    if aspectRatio != "9:16":
+        raise HTTPException(
+            status_code=400,
+            detail="Currently, only 9:16 vertical clips are supported."
+        )
+
+    if not captions:
+        raise HTTPException(
+            status_code=400,
+            detail="Caption disabling is not supported yet."
+        )
+
+    original_name = Path(file.filename or "").name
+    suffix = Path(original_name).suffix.lower()
+
+    if suffix not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported video format. Please upload an MP4, MOV, MKV, or WEBM file."
+        )
+
+    upload_path = TEMP_DIR / f"upload_{user['_id']}_{secrets.token_hex(8)}{suffix}"
+    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    total_bytes = 0
+
+    try:
+        with open(upload_path, "wb") as buffer:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Uploaded file exceeds the {MAX_UPLOAD_MB} MB limit."
+                    )
+                buffer.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded video file is empty."
+            )
+
+        return _execute_clip_generation(
+            user=user,
+            source_input=str(upload_path),
+            source_url_record="",
+            source_title=original_name or "Uploaded video",
+            clip_count=clipCount,
+            aspect_ratio=aspectRatio,
+            captions=captions
+        )
+
+    finally:
+        await file.close()
+        upload_path.unlink(missing_ok=True)
 
 
 # ==========================================

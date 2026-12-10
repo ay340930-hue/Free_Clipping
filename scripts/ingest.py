@@ -3,6 +3,7 @@ import os
 import sys
 import argparse
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -83,29 +84,79 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
         "no_warnings": False
     }
 
+    configured_cookies = os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    default_render_cookies = "/etc/secrets/cookies.txt"
+    cookies_source = None
+
+    if configured_cookies:
+        if os.path.isfile(configured_cookies):
+            cookies_source = configured_cookies
+        else:
+            print(f"[Ingest] Warning: YTDLP_COOKIES_FILE not found at {configured_cookies}")
+    elif os.path.isfile(default_render_cookies):
+        cookies_source = default_render_cookies
+
+    temp_cookies_path = None
+    if cookies_source:
+        # Copy to a writable temp file because Render Secret Files (/etc/secrets) are read-only
+        # and yt-dlp calls save_cookies() when closing.
+        temp_cookies_path = output_path / f"_ytdlp_cookies_{os.getpid()}.txt"
+        shutil.copyfile(cookies_source, temp_cookies_path)
+        ydl_opts["cookiefile"] = str(temp_cookies_path)
+        print("[Ingest] Using configured YouTube cookies file.")
+
     info = None
 
-    for attempt in range(1, 4):
-        try:
-            print(f"[Ingest] Download attempt {attempt}/3")
+    try:
+        for attempt in range(1, 4):
+            try:
+                print(f"[Ingest] Download attempt {attempt}/3")
 
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(
-                    input_source,
-                    download=True
-                )
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    info = ydl.extract_info(
+                        input_source,
+                        download=True
+                    )
 
-            break
+                break
 
-        except Exception as error:
-            print(f"[Ingest] Attempt {attempt} failed: {error}")
+            except Exception as error:
+                err_text = str(error)
+                err_lower = err_text.lower()
+                print(f"[Ingest] Attempt {attempt} failed: {error}")
 
-            if attempt == 3:
-                raise RuntimeError(
-                    f"Video download failed: {error}"
-                ) from error
+                if "sign in to confirm" in err_lower and "not a bot" in err_lower:
+                    raise RuntimeError(
+                        "YouTube blocked automated download from this server (bot check). "
+                        "Configure YTDLP_COOKIES_FILE on the server or upload an MP4 video directly."
+                    ) from error
 
-            time.sleep(attempt * 5)
+                if "http error 429" in err_lower or "too many requests" in err_lower:
+                    raise RuntimeError(
+                        "YouTube rate-limited this server (HTTP 429). "
+                        "Please try again later or upload an MP4 video directly."
+                    ) from error
+
+                if any(
+                    term in err_lower
+                    for term in ("private video", "video unavailable", "members-only")
+                ):
+                    raise RuntimeError(
+                        "This YouTube video is private or unavailable for download."
+                    ) from error
+
+                if attempt == 3:
+                    raise RuntimeError(
+                        f"Video download failed: {err_text}"
+                    ) from error
+
+                time.sleep(attempt * 5)
+    finally:
+        if temp_cookies_path is not None and temp_cookies_path.exists():
+            try:
+                temp_cookies_path.unlink()
+            except OSError:
+                pass
 
     video_id = info["id"]
 
