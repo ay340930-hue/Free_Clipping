@@ -19,3 +19,5 @@ downloads/
 .vscode/
 !.env.example
 
+final_clips/
+ *.ass
