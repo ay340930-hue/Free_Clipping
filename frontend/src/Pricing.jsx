@@ -10,9 +10,9 @@ const plans = [
     price: "₹0",
     period: "forever",
     description: "Try the clipping workflow and explore the basics.",
-    clips: "10 clips / month",
+    clips: "5 clips / month",
     features: [
-      "Up to 10 clips per month",
+      "Up to 5 clips per month",
       "9:16 vertical video format",
       "Preview and download clips",
       "Basic caption option",

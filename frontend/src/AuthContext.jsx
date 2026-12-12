@@ -8,6 +8,25 @@ import {
 
 import { API_BASE } from "./config";
 
+const DEVICE_ID_KEY = "freeclipping_device_id";
+
+function getDeviceId() {
+  try {
+    let deviceId = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (!deviceId) {
+      if (typeof window.crypto?.randomUUID === "function") {
+        deviceId = window.crypto.randomUUID();
+      } else {
+        deviceId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      }
+      window.localStorage.setItem(DEVICE_ID_KEY, deviceId);
+    }
+    return deviceId;
+  } catch {
+    return undefined;
+  }
+}
+
 const AuthContext = createContext(null);
 
 async function apiRequest(endpoint, options = {}) {
@@ -58,7 +77,11 @@ export function AuthProvider({ children }) {
   async function login(email, password) {
     const data = await apiRequest("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({
+        email,
+        password,
+        device_id: getDeviceId(),
+      }),
     });
 
     // Use login response or verify session through /me
@@ -76,7 +99,12 @@ export function AuthProvider({ children }) {
   async function register(name, email, password) {
     await apiRequest("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        device_id: getDeviceId(),
+      }),
     });
 
     // Automatically log in after registration

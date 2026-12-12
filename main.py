@@ -1,4 +1,7 @@
-
+﻿
+import hashlib
+import hmac
+import ipaddress
 import os
 import secrets
 import shutil
@@ -10,7 +13,8 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone, timedelta
 
 from dotenv import load_dotenv
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from bson import ObjectId
 
 from itsdangerous import (
@@ -42,6 +46,7 @@ from scripts.pipeline import run_pipeline
 # ==========================================
 
 app = FastAPI(title="Free Clipping API")
+FREE_PLAN_CLIPS_LIMIT = 5
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -53,6 +58,13 @@ TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "500")))
 ALLOWED_UPLOAD_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm"}
+
+RATE_LIMIT_WINDOW_SECONDS = 15 * 60
+REGISTER_MAX_ATTEMPTS = 3
+LOGIN_MAX_FAILED_ATTEMPTS = 5
+FALLBACK_BUCKET_COUNT = 1024
+FALLBACK_GLOBAL_REG_MAX = 15
+FALLBACK_GLOBAL_LOGIN_MAX = 25
 
 
 # ==========================================
@@ -71,6 +83,9 @@ if not SECRET_KEY:
 
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax").lower()
+TRUST_CF_CONNECTING_IP = (
+    os.getenv("TRUST_CF_CONNECTING_IP", "false").strip().lower() == "true"
+)
 
 if COOKIE_SAMESITE not in ("lax", "strict", "none"):
     raise RuntimeError("Invalid COOKIE_SAMESITE value.")
@@ -116,6 +131,9 @@ db = None
 users_collection = None
 payments_collection = None
 clips_collection = None
+rate_limits_collection = None
+security_events_collection = None
+security_metrics_collection = None
 
 if MONGO_URI:
     try:
@@ -131,11 +149,25 @@ if MONGO_URI:
         users_collection = db["users"]
         payments_collection = db["payments"]
         clips_collection = db["clips"]
+        rate_limits_collection = db["rate_limits"]
+        security_events_collection = db["security_events"]
+        security_metrics_collection = db["security_metrics"]
 
         # One clip record belongs to one authenticated user.
         clips_collection.create_index(
             [("user_id", 1), ("created_at", -1)]
         )
+
+        # Indexes for IP tracking, atomic TTL rate limits, and private security logs.
+        users_collection.create_index("registration_ip")
+        rate_limits_collection.create_index("key", unique=True)
+        rate_limits_collection.create_index(
+            "expires_at",
+            expireAfterSeconds=0
+        )
+        security_events_collection.create_index([("created_at", -1)])
+        security_events_collection.create_index([("ip", 1), ("created_at", -1)])
+        security_events_collection.create_index([("event_type", 1), ("created_at", -1)])
 
         print("MongoDB connected successfully!")
         print("Database:", MONGO_DB_NAME)
@@ -151,6 +183,9 @@ if MONGO_URI:
         users_collection = None
         payments_collection = None
         clips_collection = None
+        rate_limits_collection = None
+        security_events_collection = None
+        security_metrics_collection = None
 
 else:
     print("WARNING: MONGO_URI not found in .env")
@@ -206,11 +241,13 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=8, max_length=72)
+    device_id: str | None = Field(default=None, max_length=128)
 
 
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=72)
+    device_id: str | None = Field(default=None, max_length=128)
 
 
 class GenerateRequest(BaseModel):
@@ -235,16 +272,20 @@ class VerifyPaymentRequest(BaseModel):
 # ==========================================
 
 def clean_user(user):
-    subscription = user.get(
+    subscription = dict(user.get(
         "subscription",
         {
             "plan": "free",
             "plan_name": "Free",
             "status": "active",
-            "clips_limit": 10,
+            "clips_limit": FREE_PLAN_CLIPS_LIMIT,
             "clips_used": 0
         }
-    )
+    ) or {})
+
+    # Apply the current Free-plan limit to both new and existing Free users.
+    if subscription.get("plan", "free") == "free":
+        subscription["clips_limit"] = FREE_PLAN_CLIPS_LIMIT
 
     return {
         "id": str(user["_id"]),
@@ -314,6 +355,249 @@ def get_current_user(request: Request):
         )
 
 
+def require_owner(user: dict = Depends(get_current_user)):
+    if user.get("role") != "owner":
+        raise HTTPException(
+            status_code=403,
+            detail="Owner access required."
+        )
+    return user
+
+
+# ==========================================
+# 7B. IP, RATE LIMIT & SECURITY HELPERS
+# ==========================================
+
+def _normalize_ip(raw_ip: str | None) -> str | None:
+    if not raw_ip or not isinstance(raw_ip, str):
+        return None
+    candidate = raw_ip.strip()
+    if not candidate:
+        return None
+    if candidate.startswith("["):
+        bracket_end = candidate.find("]")
+        if bracket_end == -1:
+            return None
+        remainder = candidate[bracket_end + 1:]
+        if remainder:
+            if not remainder.startswith(":") or not remainder[1:].isdigit():
+                return None
+            if int(remainder[1:]) > 65535:
+                return None
+        candidate = candidate[1:bracket_end]
+    elif candidate.count(":") == 1 and "." in candidate:
+        host_part, port_part = candidate.split(":", 1)
+        if not port_part.isdigit() or int(port_part) > 65535:
+            return None
+        candidate = host_part
+    try:
+        ip_obj = ipaddress.ip_address(candidate)
+    except ValueError:
+        return None
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    if ip_obj.is_unspecified:
+        return None
+    return str(ip_obj)
+
+
+def hash_device_id(device_id: str | None) -> str | None:
+    if not device_id or not isinstance(device_id, str):
+        return None
+    cleaned = device_id.strip()
+    if len(cleaned) < 8 or len(cleaned) > 128:
+        return None
+    if not cleaned.isascii() or not cleaned.isprintable() or any(ch.isspace() for ch in cleaned):
+        return None
+    return hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        cleaned.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+
+def increment_security_metric(field_name: str, amount: int = 1):
+    if security_metrics_collection is None:
+        return
+    try:
+        security_metrics_collection.update_one(
+            {"_id": "auth_totals"},
+            {
+                "$inc": {field_name: amount},
+                "$set": {"updated_at": datetime.now(timezone.utc)}
+            },
+            upsert=True
+        )
+    except Exception as error:
+        print("Security metric update error:", str(error))
+
+
+def record_security_event(
+    event_type: str,
+    ip_address: str | None,
+    severity: str = "medium",
+    user_id: ObjectId | None = None,
+    details: dict | None = None
+):
+    if security_events_collection is None:
+        return
+    try:
+        event_doc = {
+            "event_type": event_type,
+            "ip": ip_address or "unknown",
+            "severity": severity,
+            "user_id": str(user_id) if user_id else None,
+            "details": details or {},
+            "created_at": datetime.now(timezone.utc)
+        }
+        security_events_collection.insert_one(event_doc)
+    except Exception as error:
+        print("Security event insert error:", str(error))
+
+
+def extract_client_ip(request: Request) -> str | None:
+    peer_raw = request.client.host if request.client else None
+    peer_ip = _normalize_ip(peer_raw)
+
+    if not TRUST_CF_CONNECTING_IP:
+        return peer_ip
+
+    if hasattr(request.headers, "getlist"):
+        cf_values = [v for v in request.headers.getlist("cf-connecting-ip") if v and v.strip()]
+        cf_raw = cf_values[0] if len(cf_values) == 1 else None
+        multiple_headers = len(cf_values) > 1
+    else:
+        cf_raw = request.headers.get("cf-connecting-ip")
+        multiple_headers = False
+
+    cf_ip = _normalize_ip(cf_raw) if not multiple_headers else None
+    if cf_ip:
+        return cf_ip
+
+    # When proxy header trust is enabled on Render, never silently fall back
+    # to the shared proxy TCP peer as if it were a unique visitor IP.
+    increment_security_metric("missing_cf_connecting_ip_count")
+    record_security_event(
+        event_type="missing_or_invalid_cf_connecting_ip",
+        ip_address="unverified_proxy",
+        severity="medium",
+        details={
+            "header_present": bool((cf_raw and cf_raw.strip()) or multiple_headers),
+            "multiple_headers": multiple_headers,
+            "peer_ip_present": bool(peer_ip),
+        },
+    )
+    print(
+        "WARNING: TRUST_CF_CONNECTING_IP is enabled, "
+        "but CF-Connecting-IP is missing or invalid."
+    )
+    return None
+
+
+def _fallback_bucket_id(seed: str) -> str:
+    digest = hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        seed.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+    bucket_num = int(digest[:8], 16) % FALLBACK_BUCKET_COUNT
+    return f"b{bucket_num:04d}"
+
+
+def build_rate_limit_key(
+    scope: str,
+    ip_address: str | None,
+    fallback_seed: str | None = None
+) -> tuple[str, str]:
+    if ip_address:
+        return f"{scope}:{ip_address}", ip_address
+    bucket = _fallback_bucket_id(fallback_seed) if fallback_seed else "anon"
+    return f"{scope}_fallback:{bucket}", "unverified_proxy"
+
+
+def _require_rate_limit_collection():
+    if rate_limits_collection is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication rate-limit service is temporarily unavailable. Please try again shortly."
+        )
+    return rate_limits_collection
+
+
+def get_rate_limit_count(rate_key: str) -> int:
+    collection = _require_rate_limit_collection()
+    now = datetime.now(timezone.utc)
+    try:
+        doc = collection.find_one({
+            "key": rate_key,
+            "expires_at": {"$gt": now}
+        })
+        return int(doc.get("count", 0)) if doc else 0
+    except PyMongoError as error:
+        print("Rate-limit read error:", type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication rate-limit service is temporarily unavailable. Please try again shortly."
+        )
+
+
+def consume_rate_limit_attempt(
+    rate_key: str,
+    scope: str,
+    ip_label: str,
+    window_seconds: int = RATE_LIMIT_WINDOW_SECONDS
+) -> int:
+    collection = _require_rate_limit_collection()
+
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=window_seconds)
+
+    try:
+        # Clear expired window explicitly in case MongoDB's background TTL monitor has not run yet.
+        collection.delete_one({
+            "key": rate_key,
+            "expires_at": {"$lte": now}
+        })
+
+        for attempt in range(2):
+            try:
+                doc = collection.find_one_and_update(
+                    {"key": rate_key},
+                    {
+                        "$inc": {"count": 1},
+                        "$setOnInsert": {
+                            "key": rate_key,
+                            "scope": scope,
+                            "ip": ip_label,
+                            "window_start": now,
+                            "expires_at": expires_at
+                        }
+                    },
+                    upsert=True,
+                    return_document=ReturnDocument.AFTER
+                )
+                return int(doc.get("count", 1)) if doc else 1
+            except DuplicateKeyError:
+                if attempt == 1:
+                    raise
+    except PyMongoError as error:
+        print("Rate-limit write error:", type(error).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication rate-limit service is temporarily unavailable. Please try again shortly."
+        )
+    return 1
+
+
+def reset_rate_limit(rate_key: str):
+    if rate_limits_collection is None:
+        return
+    try:
+        rate_limits_collection.delete_one({"key": rate_key})
+    except PyMongoError as error:
+        print("Rate-limit reset warning:", type(error).__name__)
+
+
 # ==========================================
 # 8. CLIP QUOTA HELPER FUNCTIONS
 # ==========================================
@@ -346,7 +630,12 @@ def reserve_clip_quota(user: dict, requested_count: int):
                 detail="Your subscription has expired. Please renew it."
             )
 
-    clips_limit = subscription.get("clips_limit", 10)
+    clips_limit = subscription.get("clips_limit", FREE_PLAN_CLIPS_LIMIT)
+
+    # Existing Free accounts may still have the old stored limit of 10.
+    # Enforce the current limit without changing paid subscriptions.
+    if subscription.get("plan", "free") == "free":
+        clips_limit = FREE_PLAN_CLIPS_LIMIT
 
     if not isinstance(clips_limit, int) or clips_limit < 0:
         raise HTTPException(
@@ -467,15 +756,91 @@ def database_health():
 
 @app.post("/api/auth/register", status_code=201)
 def register_user(
-    request: RegisterRequest,
+    request: Request,
+    payload: RegisterRequest,
     response: Response
 ):
 
     check_database()
 
-    name = request.name.strip()
-    email = request.email.strip().lower()
-    password = request.password
+    client_ip = extract_client_ip(request)
+    device_hash = hash_device_id(payload.device_id)
+    user_agent = (request.headers.get("user-agent") or "").strip().lower()[:256]
+    reg_fallback_seed = (
+        f"dev:{device_hash}"
+        if device_hash
+        else (f"ua:{user_agent}" if user_agent else None)
+    )
+    reg_rate_key, reg_ip_label = build_rate_limit_key(
+        "register",
+        client_ip,
+        reg_fallback_seed
+    )
+
+    increment_security_metric("total_registration_attempts")
+
+    if client_ip is None and get_rate_limit_count("register_fallback:aggregate") >= FALLBACK_GLOBAL_REG_MAX:
+        record_security_event(
+            event_type="excessive_registration_attempts",
+            ip_address="unverified_proxy",
+            severity="high",
+            details={
+                "fallback_mode": True,
+                "reason": "Unverified-IP registration aggregate cap reached"
+            }
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many registration attempts without a verified client IP. Please try again in 15 minutes."
+        )
+
+    attempts = consume_rate_limit_attempt(
+        reg_rate_key,
+        "register",
+        reg_ip_label,
+        RATE_LIMIT_WINDOW_SECONDS
+    )
+
+    if attempts > REGISTER_MAX_ATTEMPTS:
+        record_security_event(
+            event_type="excessive_registration_attempts",
+            ip_address=client_ip or "unverified_proxy",
+            severity="high",
+            details={
+                "attempts_in_window": attempts,
+                "fallback_mode": client_ip is None
+            }
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many registration attempts from this IP. Please try again in 15 minutes."
+        )
+
+    if client_ip is None:
+        agg_attempts = consume_rate_limit_attempt(
+            "register_fallback:aggregate",
+            "register_aggregate",
+            "unverified_proxy",
+            RATE_LIMIT_WINDOW_SECONDS
+        )
+        if agg_attempts > FALLBACK_GLOBAL_REG_MAX:
+            record_security_event(
+                event_type="excessive_registration_attempts",
+                ip_address="unverified_proxy",
+                severity="high",
+                details={
+                    "attempts_in_window": agg_attempts,
+                    "fallback_mode": True
+                }
+            )
+            raise HTTPException(
+                status_code=429,
+                detail="Too many registration attempts without a verified client IP. Please try again in 15 minutes."
+            )
+
+    name = payload.name.strip()
+    email = payload.email.strip().lower()
+    password = payload.password
 
     if not name:
         raise HTTPException(
@@ -495,10 +860,17 @@ def register_user(
             detail="An account with this email already exists."
         )
 
+    existing_same_ip = (
+        users_collection.count_documents({"registration_ip": client_ip})
+        if client_ip else 0
+    )
+
     hashed_password = bcrypt.hashpw(
         password.encode("utf-8"),
         bcrypt.gensalt(rounds=12)
     ).decode("utf-8")
+
+    now = datetime.now(timezone.utc)
 
     user_data = {
         "name": name,
@@ -511,14 +883,31 @@ def register_user(
             "plan": "free",
             "plan_name": "Free",
             "status": "active",
-            "clips_limit": 10,
+            "clips_limit": FREE_PLAN_CLIPS_LIMIT,
             "clips_used": 0
         },
 
-        "created_at": datetime.now(timezone.utc)
+        "registration_ip": client_ip,
+        "registration_ip_recorded_at": now,
+        "created_at": now
     }
 
+    if device_hash:
+        user_data["registration_device_hash"] = device_hash
+
     result = users_collection.insert_one(user_data)
+
+    if client_ip and existing_same_ip >= 1:
+        record_security_event(
+            event_type="multiple_accounts_same_ip",
+            ip_address=client_ip,
+            severity="medium",
+            user_id=result.inserted_id,
+            details={
+                "accounts_from_ip": existing_same_ip + 1,
+                "device_signal_present": bool(device_hash)
+            }
+        )
 
     new_user = users_collection.find_one({
         "_id": result.inserted_id
@@ -537,32 +926,112 @@ def register_user(
 # 11. USER LOGIN
 # ==========================================
 
+def _handle_failed_login(
+    login_rate_key: str,
+    rate_ip_label: str,
+    client_ip: str | None
+):
+    increment_security_metric("failed_login_attempts")
+    failures = consume_rate_limit_attempt(
+        login_rate_key,
+        "login_fail",
+        rate_ip_label,
+        RATE_LIMIT_WINDOW_SECONDS
+    )
+
+    agg_failures = 0
+    if client_ip is None:
+        agg_failures = consume_rate_limit_attempt(
+            "login_fail_fallback:aggregate",
+            "login_fail_aggregate",
+            "unverified_proxy",
+            RATE_LIMIT_WINDOW_SECONDS
+        )
+
+    if failures > LOGIN_MAX_FAILED_ATTEMPTS or (
+        client_ip is None and agg_failures > FALLBACK_GLOBAL_LOGIN_MAX
+    ):
+        record_security_event(
+            event_type="login_rate_limited",
+            ip_address=client_ip or "unverified_proxy",
+            severity="high",
+            details={
+                "failed_attempts": failures,
+                "fallback_mode": client_ip is None,
+                "concurrent_limit": True
+            }
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts. Please try again in 15 minutes."
+        )
+
+    if failures == LOGIN_MAX_FAILED_ATTEMPTS:
+        record_security_event(
+            event_type="repeated_failed_logins",
+            ip_address=client_ip or "unverified_proxy",
+            severity="high",
+            details={
+                "failed_attempts": failures,
+                "fallback_mode": client_ip is None
+            }
+        )
+
+    raise HTTPException(
+        status_code=401,
+        detail="Invalid email or password."
+    )
+
+
 @app.post("/api/auth/login")
 def login_user(
-    request: LoginRequest,
+    request: Request,
+    payload: LoginRequest,
     response: Response
 ):
 
     check_database()
 
-    email = request.email.strip().lower()
-    password = request.password
+    client_ip = extract_client_ip(request)
+    device_hash = hash_device_id(payload.device_id)
+    email = payload.email.strip().lower()
+    password = payload.password
+
+    login_rate_key, rate_ip_label = build_rate_limit_key(
+        "login_fail",
+        client_ip,
+        f"acct:{email}"
+    )
+
+    fallback_agg_exceeded = (
+        client_ip is None
+        and get_rate_limit_count("login_fail_fallback:aggregate") >= FALLBACK_GLOBAL_LOGIN_MAX
+    )
+    if fallback_agg_exceeded or get_rate_limit_count(login_rate_key) >= LOGIN_MAX_FAILED_ATTEMPTS:
+        record_security_event(
+            event_type="login_rate_limited",
+            ip_address=client_ip or "unverified_proxy",
+            severity="high",
+            details={
+                "reason": "Too many failed login attempts within 15 minutes",
+                "fallback_mode": client_ip is None,
+                "aggregate_cap": fallback_agg_exceeded
+            }
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts. Please try again in 15 minutes."
+        )
 
     user = users_collection.find_one({"email": email})
 
     if not user:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password."
-        )
+        _handle_failed_login(login_rate_key, rate_ip_label, client_ip)
 
     stored_password = user.get("password", "")
 
     if not isinstance(stored_password, str):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password."
-        )
+        _handle_failed_login(login_rate_key, rate_ip_label, client_ip)
 
     if stored_password.startswith(("$2a$", "$2b$", "$2y$")):
 
@@ -594,10 +1063,45 @@ def login_user(
             )
 
     if not password_valid:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid email or password."
+        _handle_failed_login(login_rate_key, rate_ip_label, client_ip)
+
+    # Failed-login counters expire naturally after the 15-minute TTL window.
+    # Do not reset shared IP or fallback counters after successful login.
+
+    now = datetime.now(timezone.utc)
+    known_ips = {
+        ip for ip in (user.get("last_login_ip"), user.get("registration_ip")) if ip
+    }
+    previous_device = (
+        user.get("last_login_device_hash")
+        or user.get("registration_device_hash")
+    )
+    ip_changed = bool(client_ip and known_ips and client_ip not in known_ips)
+    device_changed = bool(device_hash and previous_device and device_hash != previous_device)
+
+    if ip_changed or device_changed:
+        record_security_event(
+            event_type="unusual_login_activity",
+            ip_address=client_ip,
+            severity="medium" if device_changed else "low",
+            user_id=user["_id"],
+            details={
+                "ip_changed": ip_changed,
+                "device_changed": device_changed
+            }
         )
+
+    login_update = {
+        "last_login_ip": client_ip,
+        "last_login_at": now
+    }
+    if device_hash:
+        login_update["last_login_device_hash"] = device_hash
+
+    users_collection.update_one(
+        {"_id": user["_id"]},
+        {"$set": login_update}
+    )
 
     create_session(response, str(user["_id"]))
 
@@ -626,6 +1130,86 @@ def get_profile(user: dict = Depends(get_current_user)):
 
 
 # ==========================================
+# 12B. OWNER SECURITY MONITORING
+# ==========================================
+
+@app.get("/api/security/overview")
+def get_security_overview(user: dict = Depends(require_owner)):
+
+    if security_events_collection is None or security_metrics_collection is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Security monitoring database is not available."
+        )
+
+    metrics_doc = security_metrics_collection.find_one({"_id": "auth_totals"}) or {}
+
+    total_registration_attempts = int(
+        metrics_doc.get("total_registration_attempts", 0) or 0
+    )
+    failed_login_attempts = int(
+        metrics_doc.get("failed_login_attempts", 0) or 0
+    )
+    missing_cf_connecting_ip_count = int(
+        metrics_doc.get("missing_cf_connecting_ip_count", 0) or 0
+    )
+    suspicious_events_count = security_events_collection.count_documents({})
+
+    recent_cursor = security_events_collection.find(
+        {},
+        {"event_type": 1, "ip": 1, "severity": 1, "details": 1, "created_at": 1}
+    ).sort("created_at", -1).limit(25)
+
+    recent_events = []
+    for event in recent_cursor:
+        created_at = event.get("created_at")
+        recent_events.append({
+            "id": str(event["_id"]),
+            "event_type": event.get("event_type", "unknown"),
+            "ip": event.get("ip", "unknown"),
+            "severity": event.get("severity", "medium"),
+            "details": event.get("details") or {},
+            "created_at": created_at.isoformat() if created_at else None
+        })
+
+    suspicious_ip_pipeline = [
+        {"$match": {"ip": {"$nin": [None, "", "unknown", "unverified_proxy"]}}},
+        {
+            "$group": {
+                "_id": "$ip",
+                "event_count": {"$sum": 1},
+                "event_types": {"$addToSet": "$event_type"},
+                "last_seen": {"$max": "$created_at"}
+            }
+        },
+        {"$sort": {"last_seen": -1}},
+        {"$limit": 20}
+    ]
+
+    suspicious_ips = []
+    for item in security_events_collection.aggregate(suspicious_ip_pipeline):
+        last_seen = item.get("last_seen")
+        suspicious_ips.append({
+            "ip": item["_id"],
+            "event_count": int(item.get("event_count", 0)),
+            "event_types": sorted(item.get("event_types") or []),
+            "last_seen": last_seen.isoformat() if last_seen else None
+        })
+
+    return {
+        "success": True,
+        "security": {
+            "total_registration_attempts": total_registration_attempts,
+            "failed_login_attempts": failed_login_attempts,
+            "missing_cf_connecting_ip_count": missing_cf_connecting_ip_count,
+            "suspicious_events_count": suspicious_events_count,
+            "suspicious_ips": suspicious_ips,
+            "recent_events": recent_events
+        }
+    }
+
+
+# ==========================================
 # 13. CLIP USAGE DASHBOARD
 # ==========================================
 
@@ -643,7 +1227,11 @@ def get_clip_usage(user: dict = Depends(get_current_user)):
         subscription.get("clips_used", 0) or 0
     )
 
-    stored_limit = subscription.get("clips_limit", 10)
+    stored_limit = subscription.get("clips_limit", FREE_PLAN_CLIPS_LIMIT)
+
+    # Make the dashboard show the current limit for existing Free accounts too.
+    if subscription.get("plan", "free") == "free":
+        stored_limit = FREE_PLAN_CLIPS_LIMIT
 
     expiry = subscription.get("expires_at")
     now = datetime.now(timezone.utc)
@@ -1126,7 +1714,7 @@ def get_clip_history(
             "id": clip_id,
             "title": clip.get("title", "Generated clip"),
             "source_url": clip.get("source_url", ""),
-            "duration": clip.get("duration", "—"),
+            "duration": clip.get("duration", "N/A"),
             "startTime": clip.get("start_time"),
             "endTime": clip.get("end_time"),
             "created_at": (
@@ -1406,13 +1994,21 @@ def _execute_clip_generation(
                 "clips_used": latest_subscription.get("clips_used", 0),
                 "clips_limit": (
                     None if is_owner
-                    else latest_subscription.get("clips_limit", 10)
+                    else (
+                        FREE_PLAN_CLIPS_LIMIT
+                        if latest_subscription.get("plan", "free") == "free"
+                        else latest_subscription.get("clips_limit", FREE_PLAN_CLIPS_LIMIT)
+                    )
                 ),
                 "clips_remaining": (
                     None if is_owner
                     else max(
                         0,
-                        latest_subscription.get("clips_limit", 10)
+                        (
+                            FREE_PLAN_CLIPS_LIMIT
+                            if latest_subscription.get("plan", "free") == "free"
+                            else latest_subscription.get("clips_limit", FREE_PLAN_CLIPS_LIMIT)
+                        )
                         - latest_subscription.get("clips_used", 0)
                     )
                 )
@@ -1449,11 +2045,39 @@ def _execute_clip_generation(
         if reserved_count > 0:
             release_clip_quota(user["_id"], reserved_count)
 
-        print("Clipping error:", str(error))
+        print(f"Clipping error: {type(error).__name__}")
+
+        err_msg = str(error).strip()
+        err_lower = err_msg.lower()
+
+        if (
+            "temporarily blocked automated downloading" in err_lower
+            or "temporarily rate-limited automated downloading" in err_lower
+            or ("sign in to confirm" in err_lower and "not a bot" in err_lower)
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "YouTube temporarily blocked automated downloading from the server. "
+                    "Please upload an MP4 video directly using the Upload Video tab."
+                )
+            )
+
+        if "private or unavailable" in err_lower:
+            raise HTTPException(
+                status_code=422,
+                detail="This YouTube video is private or unavailable for download."
+            )
+
+        if "video download failed" in err_lower:
+            raise HTTPException(
+                status_code=422,
+                detail="Video download failed. Please check the URL or upload an MP4 video directly."
+            )
 
         raise HTTPException(
             status_code=500,
-            detail=f"Video processing failed: {str(error)}"
+            detail="Video processing failed. Please try again or upload an MP4 video directly."
         )
 
 

@@ -24,7 +24,8 @@ import {
   RefreshCw,
   ExternalLink,
   Upload,
-  Film
+  Film,
+  ShieldAlert
 } from "lucide-react";
 
 import { useAuth } from "./AuthContext";
@@ -126,6 +127,12 @@ function Dashboard() {
   const [myClipsError, setMyClipsError] = useState("");
   const [deletingClipId, setDeletingClipId] = useState(null);
 
+  // Owner-only security monitoring
+  const isOwner = user?.role === "owner";
+  const [securityData, setSecurityData] = useState(null);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securityError, setSecurityError] = useState("");
+
 
   // ==========================================
   // LOAD USAGE
@@ -224,6 +231,49 @@ function Dashboard() {
     loadUsage();
     loadMyClips();
   }, []);
+
+  async function loadSecurityOverview() {
+    if (!isOwner) return;
+
+    setSecurityLoading(true);
+    setSecurityError("");
+
+    try {
+      const response = await fetch(`${API_BASE}/api/security/overview`, {
+        method: "GET",
+        credentials: "include"
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success || !data.security) {
+        throw new Error(
+          data.detail || data.message || "Unable to load security overview."
+        );
+      }
+
+      setSecurityData(data.security);
+    } catch (err) {
+      console.error("Security overview loading error:", err);
+
+      setSecurityError(
+        err.message?.includes("Failed to fetch")
+          ? `Cannot reach backend at ${API_BASE}.`
+          : err.message || "Unable to load security overview."
+      );
+    } finally {
+      setSecurityLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isOwner) {
+      loadSecurityOverview();
+    } else {
+      setSecurityData(null);
+      setSecurityError("");
+    }
+  }, [isOwner]);
 
 
   // Validate YouTube URL
@@ -709,6 +759,174 @@ function Dashboard() {
           )}
 
         </section>
+
+
+        {/* OWNER SECURITY MONITORING */}
+
+        {isOwner && (
+          <section className="security-section" aria-label="Owner security monitoring">
+
+            <div className="usage-heading">
+
+              <div>
+                <div className="section-kicker">OWNER SECURITY</div>
+                <h2>
+                  <ShieldAlert size={22} style={{ verticalAlign: "middle", marginRight: 8 }} />
+                  Security monitoring
+                </h2>
+                <p>IP-based rate limits, suspicious activity events, and recent auth signals.</p>
+              </div>
+
+              <button
+                type="button"
+                className="usage-refresh"
+                onClick={loadSecurityOverview}
+                disabled={securityLoading}
+              >
+                {securityLoading ? "Refreshing..." : "Refresh security"}
+              </button>
+
+            </div>
+
+            {securityError && (
+              <div className="message error-message" role="alert">
+                <AlertCircle size={17} />
+                {securityError}
+              </div>
+            )}
+
+            {securityLoading && !securityData && (
+              <div className="usage-loading">
+                Loading security activity...
+              </div>
+            )}
+
+            {securityData && (
+              <>
+                <div className="usage-grid">
+
+                  <article className="usage-card">
+                    <span className="usage-card-label">
+                      TOTAL REGISTRATION ATTEMPTS
+                    </span>
+                    <strong className="usage-card-value">
+                      {Number(securityData.total_registration_attempts || 0).toLocaleString()}
+                    </strong>
+                    <span className="usage-card-note">
+                      Limit: 3 attempts / 15 min per IP
+                    </span>
+                  </article>
+
+                  <article className="usage-card">
+                    <span className="usage-card-label">
+                      FAILED LOGIN ATTEMPTS
+                    </span>
+                    <strong className="usage-card-value">
+                      {Number(securityData.failed_login_attempts || 0).toLocaleString()}
+                    </strong>
+                    <span className="usage-card-note">
+                      Limit: 5 failures / 15 min per IP
+                    </span>
+                  </article>
+
+                  <article className="usage-card">
+                    <span className="usage-card-label">
+                      SUSPICIOUS ACTIVITY EVENTS
+                    </span>
+                    <strong className="usage-card-value">
+                      {Number(securityData.suspicious_events_count || 0).toLocaleString()}
+                    </strong>
+                    <span className="usage-card-note">
+                      {(securityData.suspicious_ips || []).length} verified IP
+                      {(securityData.suspicious_ips || []).length !== 1 ? "s" : ""} with events
+                    </span>
+                  </article>
+
+                  <article className="usage-card">
+                    <span className="usage-card-label">
+                      MISSING / INVALID PROXY HEADERS
+                    </span>
+                    <strong className="usage-card-value">
+                      {Number(securityData.missing_cf_connecting_ip_count || 0).toLocaleString()}
+                    </strong>
+                    <span className="usage-card-note">
+                      Unverified proxy requests (no valid CF-Connecting-IP)
+                    </span>
+                  </article>
+
+                </div>
+
+                <div className="security-panels">
+
+                  <div className="security-panel">
+                    <h3>Verified IPs with security events (risk signal only)</h3>
+
+                    {(!securityData.suspicious_ips || securityData.suspicious_ips.length === 0) ? (
+                      <p className="security-empty">No suspicious IPs recorded yet.</p>
+                    ) : (
+                      <div className="security-list">
+                        {securityData.suspicious_ips.map((entry) => (
+                          <div className="security-row" key={entry.ip}>
+                            <div className="security-row-main">
+                              <code className="security-ip">{entry.ip}</code>
+                              <span className="security-meta">
+                                {entry.event_count} event{entry.event_count !== 1 ? "s" : ""} •{" "}
+                                {(entry.event_types || []).join(", ")}
+                              </span>
+                            </div>
+                            <span className="security-time">
+                              {formatDate(entry.last_seen)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="security-panel">
+                    <h3>Recent security events</h3>
+
+                    {(!securityData.recent_events || securityData.recent_events.length === 0) ? (
+                      <p className="security-empty">No security events recorded yet.</p>
+                    ) : (
+                      <div className="security-list">
+                        {securityData.recent_events.map((event) => (
+                          <div className="security-row" key={event.id}>
+                            <div className="security-row-main">
+                              <div className="security-event-title">
+                                <span className={`security-badge ${event.severity || "medium"}`}>
+                                  {event.severity || "medium"}
+                                </span>
+                                <strong>{event.event_type}</strong>
+                                <code className="security-ip">
+                                  {event.ip === "unverified_proxy"
+                                    ? "unverified_proxy (no CF-Connecting-IP)"
+                                    : event.ip}
+                                </code>
+                              </div>
+                              {event.details && Object.keys(event.details).length > 0 && (
+                                <span className="security-meta">
+                                  {Object.entries(event.details)
+                                    .map(([key, val]) => `${key}: ${String(val)}`)
+                                    .join(" • ")}
+                                </span>
+                              )}
+                            </div>
+                            <span className="security-time">
+                              {formatDate(event.created_at)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              </>
+            )}
+
+          </section>
+        )}
 
 
         {/* MY CLIPS SECTION */}
