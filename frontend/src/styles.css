@@ -406,6 +406,116 @@ select:focus {
     background: #17200f
 }
 
+.turnstile-box {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(20, 23, 33, .85);
+    border: 1px solid #2a2e3b;
+    display: flex;
+    flex-direction: column;
+    gap: 10px
+}
+
+.turnstile-box.state-verified {
+    border-color: rgba(166, 245, 110, .35)
+}
+
+.turnstile-box.state-expired {
+    border-color: rgba(255, 200, 95, .35)
+}
+
+.turnstile-box.state-failed {
+    border-color: rgba(255, 105, 105, .35)
+}
+
+.turnstile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap
+}
+
+.turnstile-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #f3f5f9
+}
+
+.turnstile-title>svg {
+    color: #a6f56e
+}
+
+.turnstile-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, .06);
+    color: #cbd2e1
+}
+
+.turnstile-status-pill.state-verifying {
+    background: rgba(104, 229, 189, .12);
+    color: #8cf2d4
+}
+
+.turnstile-status-pill.state-verified {
+    background: rgba(166, 245, 110, .14);
+    color: #c5ff9e
+}
+
+.turnstile-status-pill.state-expired {
+    background: rgba(255, 200, 95, .14);
+    color: #ffd98a
+}
+
+.turnstile-status-pill.state-failed {
+    background: rgba(255, 105, 105, .14);
+    color: #ffaaaa
+}
+
+.turnstile-caption {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #9ba2b4
+}
+
+.turnstile-widget-slot {
+    min-height: 65px;
+    display: flex;
+    align-items: center
+}
+
+.turnstile-retry-button {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #353b4c;
+    background: rgba(255, 255, 255, .04);
+    color: #e4e8f2;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .2s, background .2s
+}
+
+.turnstile-retry-button:hover {
+    border-color: #a6f56e;
+    background: rgba(166, 245, 110, .08)
+}
+
 .generate-button {
     height: 52px;
     width: 100%;
@@ -425,14 +535,14 @@ select:focus {
     transition: transform .2s, filter .2s
 }
 
-.generate-button:hover {
+.generate-button:hover:not(:disabled) {
     transform: translateY(-2px);
     filter: brightness(1.04)
 }
 
 .generate-button:disabled {
-    opacity: .7;
-    cursor: wait;
+    opacity: .6;
+    cursor: not-allowed;
     transform: none
 }
 

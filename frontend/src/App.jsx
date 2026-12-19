@@ -33,7 +33,12 @@ import AuthPage from "./AuthPage";
 import Pricing from "./Pricing";
 import LegalPages from "./LegalPages";
 import PublicHome from "./PublicHome";
+import TurnstileWidget from "./TurnstileWidget";
 import { API_BASE, buildApiUrl } from "./config";
+
+const TURNSTILE_SITE_KEY = (
+  import.meta.env.VITE_TURNSTILE_SITE_KEY || ""
+).trim();
 
 // ==========================================
 // HELPER FUNCTIONS
@@ -109,6 +114,12 @@ function Dashboard() {
 
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
+
+  // Cloudflare Turnstile human verification
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileState, setTurnstileState] = useState("required");
+  const [turnstileDetail, setTurnstileDetail] = useState("");
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
 
   const [clips, setClips] = useState([]);
   const [source, setSource] = useState(null);
@@ -380,6 +391,10 @@ function Dashboard() {
 
     event.preventDefault();
 
+    if (status === "loading") {
+      return;
+    }
+
     setError("");
     setClips([]);
     setSource(null);
@@ -394,6 +409,22 @@ function Dashboard() {
       return;
     }
 
+    if (!TURNSTILE_SITE_KEY) {
+      setError("Human verification is temporarily unavailable. Please try again later.");
+      return;
+    }
+
+    if (turnstileState !== "verified" || !turnstileToken) {
+      setError(
+        turnstileState === "expired"
+          ? "Verification expired. Please verify again."
+          : "Please complete human verification before generating clips."
+      );
+      return;
+    }
+
+    const activeTurnstileToken = turnstileToken;
+    setTurnstileToken("");
     setStatus("loading");
 
     try {
@@ -406,6 +437,7 @@ function Dashboard() {
         formData.append("clipCount", String(Number(clipCount)));
         formData.append("aspectRatio", aspectRatio);
         formData.append("captions", String(captions));
+        formData.append("turnstileToken", activeTurnstileToken);
 
         response = await fetch(
           `${API_BASE}/api/clips/generate-upload`,
@@ -428,7 +460,8 @@ function Dashboard() {
               url: videoUrl.trim(),
               clipCount: Number(clipCount),
               aspectRatio,
-              captions
+              captions,
+              turnstileToken: activeTurnstileToken
             })
           }
         );
@@ -481,6 +514,12 @@ function Dashboard() {
       );
 
       setStatus("error");
+
+    } finally {
+
+      // Enforce one-time Turnstile token use by clearing & resetting after every attempt.
+      setTurnstileToken("");
+      setTurnstileResetNonce(count => count + 1);
 
     }
   }
@@ -1378,6 +1417,18 @@ function Dashboard() {
 
             </label>
 
+            <TurnstileWidget
+              siteKey={TURNSTILE_SITE_KEY}
+              resetNonce={turnstileResetNonce}
+              status={turnstileState}
+              statusDetail={turnstileDetail}
+              onTokenChange={setTurnstileToken}
+              onStatusChange={(nextState, nextDetail) => {
+                setTurnstileState(nextState);
+                setTurnstileDetail(nextDetail || "");
+              }}
+            />
+
             {error && (
 
               <div className="message error-message">
@@ -1399,7 +1450,12 @@ function Dashboard() {
             <button
               className="generate-button"
               type="submit"
-              disabled={status === "loading"}
+              disabled={
+                status === "loading" ||
+                !TURNSTILE_SITE_KEY ||
+                turnstileState !== "verified" ||
+                !turnstileToken
+              }
             >
 
               {status === "loading" ? (
