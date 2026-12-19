@@ -166,7 +166,7 @@ function Dashboard() {
 
       setUsageError(
         err.message?.includes("Failed to fetch")
-          ? `Cannot reach backend at ${API_BASE}.`
+          ? `Cannot reach backend at ${API_BASE || window.location.origin}.`
           : err.message || "Unable to load usage information."
       );
 
@@ -215,7 +215,7 @@ function Dashboard() {
 
       setMyClipsError(
         err.message?.includes("Failed to fetch")
-          ? `Cannot reach backend at ${API_BASE}.`
+          ? `Cannot reach backend at ${API_BASE || window.location.origin}.`
           : err.message || "Unable to load your clips."
       );
 
@@ -230,6 +230,14 @@ function Dashboard() {
   useEffect(() => {
     loadUsage();
     loadMyClips();
+
+    const handleSubscriptionUpdated = () => {
+      loadUsage();
+    };
+    window.addEventListener("freeclipping:subscription-updated", handleSubscriptionUpdated);
+    return () => {
+      window.removeEventListener("freeclipping:subscription-updated", handleSubscriptionUpdated);
+    };
   }, []);
 
   async function loadSecurityOverview() {
@@ -258,7 +266,7 @@ function Dashboard() {
 
       setSecurityError(
         err.message?.includes("Failed to fetch")
-          ? `Cannot reach backend at ${API_BASE}.`
+          ? `Cannot reach backend at ${API_BASE || window.location.origin}.`
           : err.message || "Unable to load security overview."
       );
     } finally {
@@ -468,7 +476,7 @@ function Dashboard() {
 
       setError(
         err.message?.includes("Failed to fetch")
-          ? `Cannot reach backend at ${API_BASE}. Start your backend and check your API URL.`
+          ? `Cannot reach backend at ${API_BASE || window.location.origin}. Start your backend and check your API URL.`
           : err.message || "Something went wrong."
       );
 

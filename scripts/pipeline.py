@@ -2,6 +2,7 @@ import os
 import sys
 import argparse
 import json
+import secrets
 import shutil
 import subprocess
 from collections import deque
@@ -48,17 +49,19 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
     6. Verifies outputs and cleans up temp_work/
     """
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    temp_dir = os.path.join(base_dir, "temp_work")
+    temp_root = os.path.join(base_dir, "temp_work")
+    job_id = secrets.token_hex(6)
+    temp_dir = os.path.join(temp_root, f"job_{job_id}")
     final_dir = os.path.join(base_dir, "final_clips")
     scripts_dir = os.path.join(base_dir, "scripts")
 
     os.makedirs(temp_dir, exist_ok=True)
     os.makedirs(final_dir, exist_ok=True)
 
-    # Ensure .venv/Scripts is in PATH so yt-dlp and ffmpeg resolve smoothly
-    venv_scripts = os.path.join(sys.prefix, "Scripts")
-    if venv_scripts not in os.environ["PATH"]:
-        os.environ["PATH"] = venv_scripts + os.pathsep + os.environ["PATH"]
+    # Ensure .venv/Scripts (Windows) and .venv/bin (Linux) are in PATH
+    for candidate in (os.path.join(sys.prefix, "Scripts"), os.path.join(sys.prefix, "bin")):
+        if os.path.isdir(candidate) and candidate not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = candidate + os.pathsep + os.environ.get("PATH", "")
 
     python_exe = sys.executable
 
@@ -66,120 +69,114 @@ def run_pipeline(url_or_path: str, count: int = 3, min_dur: float = 25.0, max_du
     print("🚀 STARTING UNIVERSAL CLIPPER PIPELINE")
     print("="*60)
 
-    # 1. INGEST
-    print("\n[Step 1/5] Ingesting media source...")
-    ingest_script = os.path.join(scripts_dir, "ingest.py")
-    ingest_meta = os.path.join(temp_dir, "ingest_metadata.json")
-    _run_step([
-        python_exe, ingest_script,
-        "--input", url_or_path,
-        "--output-dir", temp_dir,
-        "--json-out", ingest_meta
-    ], "Media ingestion")
-
-    with open(ingest_meta, "r", encoding="utf-8") as f:
-        meta = json.load(f)
-    video_path = meta["video_path"]
-    sub_fallback = meta.get("subtitle_file")
-    print(f"Media Ingested: {video_path}")
-
-    # 2. TRANSCRIBE
-    print("\n[Step 2/5] Running word-level transcription...")
-    transcribe_script = os.path.join(scripts_dir, "transcribe.py")
-    transcript_json = os.path.join(temp_dir, "transcript.json")
-    
-    cmd_transcribe = [
-        python_exe, transcribe_script,
-        "--input", video_path,
-        "--output-json", transcript_json,
-        "--max-duration", str(scan_duration)
-    ]
-    if sub_fallback and os.path.exists(sub_fallback):
-        cmd_transcribe.extend(["--subtitle-fallback", sub_fallback])
-
-    _run_step(cmd_transcribe, "Audio transcription")
-
-    # 3. VIRAL SCORING & SELECTION
-    print("\n[Step 3/5] Selecting top viral retention moments...")
-    selector_script = os.path.join(scripts_dir, "viral_selector.py")
-    selection_json = os.path.join(temp_dir, "selected_clips.json")
-    _run_step([
-        python_exe, selector_script,
-        "--transcript", transcript_json,
-        "--output-json", selection_json,
-        "--min-dur", str(min_dur),
-        "--max-dur", str(max_dur),
-        "--count", str(count)
-    ], "Viral clip selection")
-
-    with open(selection_json, "r", encoding="utf-8") as f:
-        selected_clips = json.load(f)
-
-    if not selected_clips:
-        print("⚠️ No suitable clips met the duration constraints. Check input video.")
-        return []
-
-    # 4 & 5. SMART CROP & RENDER CAPTIONS
-    rendered_clips = []
-    smart_crop_script = os.path.join(scripts_dir, "smart_crop.py")
-    render_captions_script = os.path.join(scripts_dir, "render_captions.py")
-
-    for idx, clip in enumerate(selected_clips, 1):
-        print(f"\n[Step 4 & 5] Processing Clip {idx}/{len(selected_clips)}: {clip['clip_name']} ({clip['start']}s -> {clip['end']}s)")
-        
-        cropped_temp = os.path.join(temp_dir, f"crop_{clip['clip_name']}")
-        final_clip_path = os.path.join(final_dir, clip["clip_name"])
-
-        # Smart Crop
-        print(f"-> Smart 9:16 Cropping & Face Tracking (Mode: {framing_mode})...")
+    try:
+        # 1. INGEST
+        print("\n[Step 1/5] Ingesting media source...")
+        ingest_script = os.path.join(scripts_dir, "ingest.py")
+        ingest_meta = os.path.join(temp_dir, "ingest_metadata.json")
         _run_step([
-            python_exe, smart_crop_script,
+            python_exe, ingest_script,
+            "--input", url_or_path,
+            "--output-dir", temp_dir,
+            "--json-out", ingest_meta
+        ], "Media ingestion")
+
+        with open(ingest_meta, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        video_path = meta["video_path"]
+        sub_fallback = meta.get("subtitle_file")
+        print(f"Media Ingested: {video_path}")
+
+        # 2. TRANSCRIBE
+        print("\n[Step 2/5] Running word-level transcription...")
+        transcribe_script = os.path.join(scripts_dir, "transcribe.py")
+        transcript_json = os.path.join(temp_dir, "transcript.json")
+
+        cmd_transcribe = [
+            python_exe, transcribe_script,
             "--input", video_path,
-            "--output", cropped_temp,
-            "--start", str(clip["start"]),
-            "--end", str(clip["end"]),
-            "--fps", str(fps),
-            "--mode", framing_mode
-        ], "Smart video cropping")
+            "--output-json", transcript_json,
+            "--max-duration", str(scan_duration)
+        ]
+        if sub_fallback and os.path.exists(sub_fallback):
+            cmd_transcribe.extend(["--subtitle-fallback", sub_fallback])
 
-        # Render Captions
-        print(f"-> Generating & Burning Word-by-Word Karaoke Subtitles...")
+        _run_step(cmd_transcribe, "Audio transcription")
+
+        # 3. VIRAL SCORING & SELECTION
+        print("\n[Step 3/5] Selecting top viral retention moments...")
+        selector_script = os.path.join(scripts_dir, "viral_selector.py")
+        selection_json = os.path.join(temp_dir, "selected_clips.json")
         _run_step([
-            python_exe, render_captions_script,
-            "--video", cropped_temp,
+            python_exe, selector_script,
             "--transcript", transcript_json,
-            "--output", final_clip_path,
-            "--start", str(clip["start"]),
-            "--end", str(clip["end"]),
-            "--fps", str(fps)
-        ], "Caption rendering")
+            "--output-json", selection_json,
+            "--min-dur", str(min_dur),
+            "--max-dur", str(max_dur),
+            "--count", str(count)
+        ], "Viral clip selection")
 
-        # Verification
-        if os.path.exists(final_clip_path) and os.path.getsize(final_clip_path) > 1024:
-            clip["final_path"] = final_clip_path
-            clip["framing_layout"] = "Face-Tracked 9:16 Crop (with Auto-Pillarbox Fallback)"
-            rendered_clips.append(clip)
-            print(f"✅ Successfully exported: {final_clip_path} ({os.path.getsize(final_clip_path)/(1024*1024):.2f} MB)")
-        else:
-            print(f"❌ Verification failed for {final_clip_path}")
+        with open(selection_json, "r", encoding="utf-8") as f:
+            selected_clips = json.load(f)
 
-    # CLEANUP
-    if cleanup and rendered_clips:
-        print("\n[Cleanup] Wiping ephemeral files in temp_work/...")
-        for item in os.listdir(temp_dir):
-            item_path = os.path.join(temp_dir, item)
-            try:
-                if os.path.isfile(item_path):
-                    os.remove(item_path)
-                elif os.path.isdir(item_path):
-                    shutil.rmtree(item_path)
-            except Exception as e:
-                print(f"Could not remove {item_path}: {e}")
+        if not selected_clips:
+            print("⚠️ No suitable clips met the duration constraints. Check input video.")
+            return []
 
-    print("\n" + "="*60)
-    print(f"🎉 PIPELINE COMPLETED! {len(rendered_clips)} Shorts ready in final_clips/")
-    print("="*60)
-    return rendered_clips
+        # 4 & 5. SMART CROP & RENDER CAPTIONS
+        rendered_clips = []
+        smart_crop_script = os.path.join(scripts_dir, "smart_crop.py")
+        render_captions_script = os.path.join(scripts_dir, "render_captions.py")
+
+        for idx, clip in enumerate(selected_clips, 1):
+            print(f"\n[Step 4 & 5] Processing Clip {idx}/{len(selected_clips)}: {clip['clip_name']} ({clip['start']}s -> {clip['end']}s)")
+
+            cropped_temp = os.path.join(temp_dir, f"crop_{clip['clip_name']}")
+            ass_temp = os.path.join(temp_dir, f"{clip['clip_name']}.ass")
+            final_clip_path = os.path.join(final_dir, f"job_{job_id}_{clip['clip_name']}")
+
+            # Smart Crop
+            print(f"-> Smart 9:16 Cropping & Face Tracking (Mode: {framing_mode})...")
+            _run_step([
+                python_exe, smart_crop_script,
+                "--input", video_path,
+                "--output", cropped_temp,
+                "--start", str(clip["start"]),
+                "--end", str(clip["end"]),
+                "--fps", str(fps),
+                "--mode", framing_mode
+            ], "Smart video cropping")
+
+            # Render Captions
+            print(f"-> Generating & Burning Word-by-Word Karaoke Subtitles...")
+            _run_step([
+                python_exe, render_captions_script,
+                "--video", cropped_temp,
+                "--transcript", transcript_json,
+                "--output", final_clip_path,
+                "--ass-out", ass_temp,
+                "--start", str(clip["start"]),
+                "--end", str(clip["end"]),
+                "--fps", str(fps)
+            ], "Caption rendering")
+
+            # Verification
+            if os.path.exists(final_clip_path) and os.path.getsize(final_clip_path) > 1024:
+                clip["final_path"] = final_clip_path
+                clip["framing_layout"] = "Face-Tracked 9:16 Crop (with Auto-Pillarbox Fallback)"
+                rendered_clips.append(clip)
+                print(f"✅ Successfully exported: {final_clip_path} ({os.path.getsize(final_clip_path)/(1024*1024):.2f} MB)")
+            else:
+                print(f"❌ Verification failed for {final_clip_path}")
+
+        print("\n" + "="*60)
+        print(f"🎉 PIPELINE COMPLETED! {len(rendered_clips)} Shorts ready in final_clips/")
+        print("="*60)
+        return rendered_clips
+    finally:
+        if cleanup and os.path.isdir(temp_dir):
+            print(f"\n[Cleanup] Removing ephemeral job workspace temp_work/job_{job_id}/...")
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="End-to-end autonomous vertical clipping pipeline")

@@ -82,7 +82,8 @@ def _prepare_cookie_copy(cookies_source: str, output_path: Path) -> Path:
     try:
         jar = http.cookiejar.MozillaCookieJar(str(temp_cookies_path))
         jar.load(ignore_discard=True, ignore_expires=True)
-        if len(jar) == 0:
+        cookie_count = len(jar)
+        if cookie_count == 0:
             raise ValueError("No valid cookies loaded.")
     except Exception as error:
         _safe_unlink(temp_cookies_path)
@@ -92,6 +93,7 @@ def _prepare_cookie_copy(cookies_source: str, output_path: Path) -> Path:
             "Please upload an MP4 video directly using the Upload Video tab."
         ) from error
 
+    print(f"[Ingest] Cookie format validation: passed ({cookie_count} cookies loaded).")
     return temp_cookies_path
 
 
@@ -136,13 +138,23 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
     except ImportError:
         raise RuntimeError("yt-dlp is not installed.")
 
+    ytdlp_version = getattr(getattr(yt_dlp, "version", None), "__version__", "unknown")
+    ffmpeg_available = bool(shutil.which("ffmpeg"))
+    print(f"[Ingest] yt-dlp initialized (version {ytdlp_version}).")
+    print(f"[Ingest] FFmpeg available: {'yes' if ffmpeg_available else 'no'}")
+
     output_template = str(output_path / "%(id)s.%(ext)s")
 
+    format_selector = (
+        "bestvideo[height<=1080]+bestaudio/bestvideo*+bestaudio/best"
+        if ffmpeg_available
+        else "best[ext=mp4]/best"
+    )
+
     ydl_opts = {
-        "format": "bestvideo*+bestaudio/best",
+        "format": format_selector,
 
         "outtmpl": output_template,
-        "merge_output_format": "mp4",
 
         "noplaylist": True,
         "js_runtimes": {"deno": {}, "node": {}},
@@ -166,6 +178,9 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
         "no_warnings": False
     }
 
+    if ffmpeg_available:
+        ydl_opts["merge_output_format"] = "mp4"
+
     configured_cookies = os.getenv("YTDLP_COOKIES_FILE", "").strip()
     default_render_cookies = "/etc/secrets/cookies.txt"
     cookies_source = None
@@ -173,10 +188,14 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
     if configured_cookies:
         if os.path.isfile(configured_cookies):
             cookies_source = configured_cookies
+            print("[Ingest] Cookies source: detected via YTDLP_COOKIES_FILE.")
         else:
             print("[Ingest] Warning: YTDLP_COOKIES_FILE is set, but the file was not found.")
     elif os.path.isfile(default_render_cookies):
         cookies_source = default_render_cookies
+        print("[Ingest] Cookies source: detected at default Render Secret File path.")
+    else:
+        print("[Ingest] Cookies source: none configured (running unauthenticated).")
 
     temp_cookies_path = None
     info = None
@@ -199,6 +218,12 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
                         download=True
                     )
 
+                if not info or not info.get("id"):
+                    raise RuntimeError("Video metadata extraction returned empty result.")
+
+                print(
+                    f"[Ingest] Video metadata extracted (id={info.get('id')}, duration={info.get('duration')})."
+                )
                 break
 
             except Exception as error:
@@ -208,6 +233,7 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
                 print(f"[Ingest] Attempt {attempt} failed: {safe_log}")
 
                 if "sign in to confirm" in err_lower and "not a bot" in err_lower:
+                    print("[Ingest] Classification: bot_verification")
                     print("[Ingest] Tip: Verify /etc/secrets/cookies.txt or YTDLP_COOKIES_FILE on the server.")
                     raise RuntimeError(
                         "YouTube temporarily blocked automated downloading from the server. "
@@ -215,6 +241,7 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
                     ) from error
 
                 if "http error 429" in err_lower or "too many requests" in err_lower:
+                    print("[Ingest] Classification: rate_limited")
                     raise RuntimeError(
                         "YouTube temporarily rate-limited automated downloading. "
                         "Please try again later or upload an MP4 video directly using the Upload Video tab."
@@ -224,11 +251,19 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
                     term in err_lower
                     for term in ("private video", "video unavailable", "members-only")
                 ):
+                    print("[Ingest] Classification: unavailable")
                     raise RuntimeError(
                         "This YouTube video is private or unavailable for download."
                     ) from error
 
+                if "requested format is not available" in err_lower or "no video formats" in err_lower:
+                    print("[Ingest] Classification: format_unavailable")
+                    raise RuntimeError(
+                        "No compatible downloadable video format was found for this URL."
+                    ) from error
+
                 if attempt == 3:
+                    print("[Ingest] Classification: download_error")
                     raise RuntimeError(
                         "Video download failed. Please check the URL or upload an MP4 video directly."
                     ) from error
@@ -237,21 +272,37 @@ def ingest_video(input_source: str, output_dir: str = "./temp_work") -> dict:
     finally:
         _safe_unlink(temp_cookies_path)
 
+    if not info or not info.get("id"):
+        raise RuntimeError("Video metadata extraction returned empty result.")
+
     video_id = info["id"]
 
     video_file = None
 
     for file in output_path.iterdir():
         if (
-            file.name.startswith(video_id + ".")
+            file.is_file()
+            and file.name.startswith(video_id + ".")
             and file.suffix.lower() in [".mp4", ".mkv", ".webm"]
         ):
             video_file = file
             break
 
-    if video_file is None:
+    if video_file is None or not video_file.exists() or not video_file.is_file():
         raise FileNotFoundError(
             f"Downloaded video not found for {video_id}"
+        )
+
+    try:
+        file_size = video_file.stat().st_size
+    except OSError as stat_error:
+        raise RuntimeError(
+            f"Downloaded video could not be read: {type(stat_error).__name__}"
+        ) from stat_error
+
+    if file_size <= 0:
+        raise RuntimeError(
+            f"Downloaded video file is empty for {video_id}"
         )
 
     result = {

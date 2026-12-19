@@ -1,4 +1,4 @@
-﻿
+
 import hashlib
 import hmac
 import ipaddress
@@ -34,6 +34,7 @@ from fastapi import (
     UploadFile
 )
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -1809,6 +1810,44 @@ def delete_saved_clip(
 # 22. GENERATE VIDEO CLIPS (SHARED + ROUTES)
 # ==========================================
 
+def _rollback_generation_changes(
+    user_id,
+    created_record_ids: list,
+    created_files: list,
+    reserved_count: int,
+    total_incremented: int
+):
+    if created_record_ids:
+        try:
+            clips_collection.delete_many({
+                "_id": {"$in": created_record_ids},
+                "user_id": user_id
+            })
+        except Exception as cleanup_error:
+            print(f"Warning: Clip rollback delete failed ({type(cleanup_error).__name__}).")
+
+    for saved_file in created_files:
+        try:
+            saved_file.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            print(f"Warning: Output file rollback unlink failed ({type(cleanup_error).__name__}).")
+
+    if reserved_count > 0:
+        try:
+            release_clip_quota(user_id, reserved_count)
+        except Exception as cleanup_error:
+            print(f"Warning: Quota release rollback failed ({type(cleanup_error).__name__}).")
+
+    if total_incremented > 0:
+        try:
+            users_collection.update_one(
+                {"_id": user_id},
+                {"$inc": {"total_clips_generated": -total_incremented}}
+            )
+        except Exception as cleanup_error:
+            print(f"Warning: Total clips rollback failed ({type(cleanup_error).__name__}).")
+
+
 def _execute_clip_generation(
     user: dict,
     source_input: str,
@@ -1839,9 +1878,11 @@ def _execute_clip_generation(
 
     reserved_count = reservation["reserved"]
     is_owner = reservation["is_owner"]
+    total_incremented = 0
 
     created_record_ids = []
     created_files = []
+    pipeline_outputs = []
 
     try:
 
@@ -1872,6 +1913,7 @@ def _execute_clip_generation(
 
             source_filename = Path(clip["final_path"]).name
             source_path = FINAL_DIR / source_filename
+            pipeline_outputs.append(source_path)
 
             if not source_path.is_file():
                 continue
@@ -1967,11 +2009,14 @@ def _execute_clip_generation(
                 "Could not update total generated clip count."
             )
 
-        reserved_count = 0
+        total_incremented = len(clips)
 
         latest_user = users_collection.find_one({
             "_id": user["_id"]
         })
+
+        reserved_count = 0
+        total_incremented = 0
 
         latest_subscription = (
             latest_user.get("subscription", {})
@@ -2017,33 +2062,25 @@ def _execute_clip_generation(
 
     except HTTPException:
 
-        if created_record_ids:
-            clips_collection.delete_many({
-                "_id": {"$in": created_record_ids},
-                "user_id": user["_id"]
-            })
-
-        for saved_file in created_files:
-            saved_file.unlink(missing_ok=True)
-
-        if reserved_count > 0:
-            release_clip_quota(user["_id"], reserved_count)
+        _rollback_generation_changes(
+            user_id=user["_id"],
+            created_record_ids=created_record_ids,
+            created_files=created_files,
+            reserved_count=reserved_count,
+            total_incremented=total_incremented,
+        )
 
         raise
 
     except Exception as error:
 
-        if created_record_ids:
-            clips_collection.delete_many({
-                "_id": {"$in": created_record_ids},
-                "user_id": user["_id"]
-            })
-
-        for saved_file in created_files:
-            saved_file.unlink(missing_ok=True)
-
-        if reserved_count > 0:
-            release_clip_quota(user["_id"], reserved_count)
+        _rollback_generation_changes(
+            user_id=user["_id"],
+            created_record_ids=created_record_ids,
+            created_files=created_files,
+            reserved_count=reserved_count,
+            total_incremented=total_incremented,
+        )
 
         print(f"Clipping error: {type(error).__name__}")
 
@@ -2069,6 +2106,12 @@ def _execute_clip_generation(
                 detail="This YouTube video is private or unavailable for download."
             )
 
+        if "no compatible downloadable video format" in err_lower:
+            raise HTTPException(
+                status_code=422,
+                detail="No compatible downloadable video format was found for this URL."
+            )
+
         if "video download failed" in err_lower:
             raise HTTPException(
                 status_code=422,
@@ -2079,6 +2122,16 @@ def _execute_clip_generation(
             status_code=500,
             detail="Video processing failed. Please try again or upload an MP4 video directly."
         )
+
+    finally:
+        for temp_output in pipeline_outputs:
+            try:
+                temp_output.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                print(
+                    f"Warning: Temporary pipeline output cleanup failed "
+                    f"({type(cleanup_error).__name__})."
+                )
 
 
 @app.post("/api/clips/generate")
@@ -2167,7 +2220,8 @@ async def generate_clips_from_upload(
                 detail="Uploaded video file is empty."
             )
 
-        return _execute_clip_generation(
+        return await run_in_threadpool(
+            _execute_clip_generation,
             user=user,
             source_input=str(upload_path),
             source_url_record="",
@@ -2179,7 +2233,13 @@ async def generate_clips_from_upload(
 
     finally:
         await file.close()
-        upload_path.unlink(missing_ok=True)
+        try:
+            upload_path.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            print(
+                f"Warning: Temporary upload file cleanup failed "
+                f"({type(cleanup_error).__name__})."
+            )
 
 
 # ==========================================
