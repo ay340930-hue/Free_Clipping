@@ -11,12 +11,70 @@ import {
 const TURNSTILE_SCRIPT_ID = "cf-turnstile-api-script";
 const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const TURNSTILE_LOAD_TIMEOUT_MS = 15000;
 
 let turnstileScriptPromise = null;
 
+function createTurnstileError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function getClientErrorDetail(errorCode) {
+  const code = errorCode === undefined || errorCode === null ? "" : String(errorCode).trim();
+
+  if (code === "110200") {
+    return (
+      "Human verification failed (error 110200): current hostname is not authorized " +
+      "in Cloudflare Turnstile Hostname Management."
+    );
+  }
+
+  if (code === "110100" || code === "110110" || code === "400020") {
+    return (
+      `Human verification failed (error ${code}): invalid Turnstile Site Key configuration.`
+    );
+  }
+
+  if (code === "600010") {
+    return (
+      "Human verification failed (error 600010). Disable ad blockers or privacy extensions and try again."
+    );
+  }
+
+  return "Human verification failed. Please try again.";
+}
+
+function getLoadFailureDetail(error) {
+  const code = error?.code || "";
+
+  if (code === "SCRIPT_TIMEOUT") {
+    return (
+      "Human verification timed out while loading Cloudflare Turnstile. Check your connection and retry."
+    );
+  }
+
+  if (code === "TURNSTILE_UNAVAILABLE") {
+    return (
+      "Cloudflare Turnstile script loaded, but window.turnstile did not initialize. Check CSP or browser console."
+    );
+  }
+
+  if (code === "RENDER_ERROR") {
+    return "Human verification widget failed to render. Please retry.";
+  }
+
+  return (
+    "Human verification is temporarily unavailable. Check your connection, CSP, or ad blocker and retry."
+  );
+}
+
 function loadTurnstileScript() {
   if (typeof window === "undefined") {
-    return Promise.reject(new Error("Turnstile requires a browser environment."));
+    return Promise.reject(
+      createTurnstileError("NO_WINDOW", "Turnstile requires a browser environment.")
+    );
   }
 
   if (window.turnstile && typeof window.turnstile.render === "function") {
@@ -28,43 +86,75 @@ function loadTurnstileScript() {
   }
 
   turnstileScriptPromise = new Promise((resolve, reject) => {
-    const existingScript = document.getElementById(TURNSTILE_SCRIPT_ID);
-    const script = existingScript || document.createElement("script");
+    const staleScript = document.getElementById(TURNSTILE_SCRIPT_ID);
+    if (staleScript && staleScript.parentNode) {
+      staleScript.parentNode.removeChild(staleScript);
+    }
 
-    const cleanupListeners = () => {
+    const script = document.createElement("script");
+    let settled = false;
+    let timeoutId = null;
+
+    const cleanup = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
       script.removeEventListener("load", handleLoad);
       script.removeEventListener("error", handleError);
     };
 
-    const handleLoad = () => {
-      cleanupListeners();
-      if (window.turnstile && typeof window.turnstile.render === "function") {
-        resolve(window.turnstile);
-      } else {
-        turnstileScriptPromise = null;
-        reject(new Error("Turnstile script loaded without initializing."));
-      }
-    };
-
-    const handleError = () => {
-      cleanupListeners();
+    const failWith = (code, consoleMessage, rejectMessage) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       turnstileScriptPromise = null;
       if (script.parentNode) {
         script.parentNode.removeChild(script);
       }
-      reject(new Error("Failed to load Cloudflare Turnstile script."));
+      console.error(`[Turnstile:${code}] ${consoleMessage}`);
+      reject(createTurnstileError(code, rejectMessage));
     };
+
+    const handleLoad = () => {
+      if (settled) return;
+      if (window.turnstile && typeof window.turnstile.render === "function") {
+        settled = true;
+        cleanup();
+        resolve(window.turnstile);
+        return;
+      }
+      failWith(
+        "TURNSTILE_UNAVAILABLE",
+        "api.js loaded but window.turnstile.render is unavailable (possible CSP restriction or script interference).",
+        "Turnstile script loaded without initializing window.turnstile."
+      );
+    };
+
+    const handleError = () => {
+      failWith(
+        "SCRIPT_BLOCKED_OR_FAILED",
+        "Failed to load challenges.cloudflare.com/turnstile/v0/api.js (likely blocked by ad blocker, privacy extension, CSP, or network/DNS failure).",
+        "Failed to load Cloudflare Turnstile script."
+      );
+    };
+
+    timeoutId = window.setTimeout(() => {
+      failWith(
+        "SCRIPT_TIMEOUT",
+        `Timed out after ${TURNSTILE_LOAD_TIMEOUT_MS}ms waiting for Cloudflare Turnstile script.`,
+        "Cloudflare Turnstile script load timed out."
+      );
+    }, TURNSTILE_LOAD_TIMEOUT_MS);
 
     script.addEventListener("load", handleLoad);
     script.addEventListener("error", handleError);
-
-    if (!existingScript) {
-      script.id = TURNSTILE_SCRIPT_ID;
-      script.src = TURNSTILE_SCRIPT_SRC;
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
-    }
+    script.id = TURNSTILE_SCRIPT_ID;
+    script.src = TURNSTILE_SCRIPT_SRC;
+    // Dynamically created <script> elements default to async=true; set false so turnstile.ready() succeeds.
+    script.async = false;
+    script.defer = false;
+    document.head.appendChild(script);
   });
 
   return turnstileScriptPromise;
@@ -147,82 +237,101 @@ export default function TurnstileWidget({
             return;
           }
 
-          onStatusChangeRef.current("required", STATE_COPY.required.detail);
+          try {
+            containerRef.current.innerHTML = "";
+            onStatusChangeRef.current("required", STATE_COPY.required.detail);
 
-          widgetIdRef.current = turnstile.render(containerRef.current, {
-            sitekey: trimmedKey,
-            theme: "dark",
-            callback: (token) => {
-              if (cancelled) return;
-              const validToken = typeof token === "string" ? token.trim() : "";
-              if (!validToken) {
+            widgetIdRef.current = turnstile.render(containerRef.current, {
+              sitekey: trimmedKey,
+              theme: "dark",
+              callback: (token) => {
+                if (cancelled) return;
+                const validToken = typeof token === "string" ? token.trim() : "";
+                if (!validToken) {
+                  console.error("[Turnstile:EMPTY_TOKEN] Turnstile callback returned an empty token.");
+                  onTokenChangeRef.current("");
+                  onStatusChangeRef.current(
+                    "failed",
+                    "Human verification failed. Please try again."
+                  );
+                  return;
+                }
+                onTokenChangeRef.current(validToken);
+                onStatusChangeRef.current(
+                  "verified",
+                  STATE_COPY.verified.detail
+                );
+              },
+              "before-interactive-callback": () => {
+                if (cancelled) return;
+                onTokenChangeRef.current("");
+                onStatusChangeRef.current(
+                  "required",
+                  STATE_COPY.required.detail
+                );
+              },
+              "after-interactive-callback": () => {
+                if (cancelled) return;
+                onStatusChangeRef.current(
+                  "verifying",
+                  STATE_COPY.verifying.detail
+                );
+              },
+              "expired-callback": () => {
+                if (cancelled) return;
+                onTokenChangeRef.current("");
+                onStatusChangeRef.current(
+                  "expired",
+                  "Verification expired. Please verify again."
+                );
+                if (widgetIdRef.current !== null && window.turnstile) {
+                  try {
+                    window.turnstile.reset(widgetIdRef.current);
+                  } catch {
+                    // Ignore reset errors.
+                  }
+                }
+              },
+              "error-callback": (errorCode) => {
+                if (cancelled) return;
+                console.error(
+                  `[Turnstile:WIDGET_ERROR] Cloudflare Turnstile error callback (code=${errorCode || "unknown"}).`
+                );
                 onTokenChangeRef.current("");
                 onStatusChangeRef.current(
                   "failed",
-                  "Human verification failed. Please try again."
+                  getClientErrorDetail(errorCode)
                 );
-                return;
-              }
-              onTokenChangeRef.current(validToken);
-              onStatusChangeRef.current(
-                "verified",
-                STATE_COPY.verified.detail
-              );
-            },
-            "before-interactive-callback": () => {
-              if (cancelled) return;
-              onTokenChangeRef.current("");
-              onStatusChangeRef.current(
-                "required",
-                STATE_COPY.required.detail
-              );
-            },
-            "after-interactive-callback": () => {
-              if (cancelled) return;
-              onStatusChangeRef.current(
-                "verifying",
-                STATE_COPY.verifying.detail
-              );
-            },
-            "expired-callback": () => {
-              if (cancelled) return;
-              onTokenChangeRef.current("");
-              onStatusChangeRef.current(
-                "expired",
-                "Verification expired. Please verify again."
-              );
-              if (widgetIdRef.current !== null && window.turnstile) {
-                try {
-                  window.turnstile.reset(widgetIdRef.current);
-                } catch {
-                  // Ignore reset errors.
+              },
+              "timeout-callback": () => {
+                if (cancelled) return;
+                onTokenChangeRef.current("");
+                onStatusChangeRef.current(
+                  "expired",
+                  "Verification expired. Please verify again."
+                );
+                if (widgetIdRef.current !== null && window.turnstile) {
+                  try {
+                    window.turnstile.reset(widgetIdRef.current);
+                  } catch {
+                    // Ignore reset errors.
+                  }
                 }
               }
-            },
-            "error-callback": () => {
-              if (cancelled) return;
-              onTokenChangeRef.current("");
-              onStatusChangeRef.current(
-                "failed",
-                "Human verification failed. Please try again."
-              );
-            },
-            "timeout-callback": () => {
-              if (cancelled) return;
-              onTokenChangeRef.current("");
-              onStatusChangeRef.current(
-                "expired",
-                "Verification expired. Please verify again."
-              );
-              if (widgetIdRef.current !== null && window.turnstile) {
-                try {
-                  window.turnstile.reset(widgetIdRef.current);
-                } catch {
-                  // Ignore reset errors.
-                }
-              }
-            }
-          });
+            });
+          } catch (renderError) {
+            if (cancelled) return;
+            const errType = renderError?.name || "RenderError";
+            console.error(
+              `[Turnstile:RENDER_ERROR] turnstile.render threw ${errType}: ${renderError?.message || "unknown"}`
+            );
+            widgetIdRef.current = null;
+            onTokenChangeRef.current("");
+            onStatusChangeRef.current(
+              "failed",
+              getLoadFailureDetail({ code: "RENDER_ERROR" })
+            );
+          }
         };
 
         if (typeof turnstile.ready === "function") {
@@ -231,12 +340,15 @@ export default function TurnstileWidget({
           renderWidget();
         }
       })
-      .catch(() => {
+      .catch((loadError) => {
         if (cancelled) return;
+        console.error(
+          `[Turnstile:LOAD_FAILED] ${loadError?.message || "Failed to initialize Cloudflare Turnstile."}`
+        );
         onTokenChangeRef.current("");
         onStatusChangeRef.current(
           "failed",
-          "Human verification is temporarily unavailable. Check your connection or ad blocker and retry."
+          getLoadFailureDetail(loadError)
         );
       });
 
@@ -249,6 +361,9 @@ export default function TurnstileWidget({
           // Ignore cleanup errors.
         }
         widgetIdRef.current = null;
+      }
+      if (containerRef.current) {
+        containerRef.current.innerHTML = "";
       }
     };
   }, [siteKey, reloadCounter]);
@@ -288,8 +403,11 @@ export default function TurnstileWidget({
         onStatusChangeRef.current("required", STATE_COPY.required.detail);
         return;
       } catch {
-        // Fall through to full script/widget reload.
+        widgetIdRef.current = null;
       }
+    }
+    if (!window.turnstile || typeof window.turnstile.render !== "function") {
+      turnstileScriptPromise = null;
     }
     setReloadCounter((count) => count + 1);
   }

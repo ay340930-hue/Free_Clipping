@@ -102,9 +102,9 @@ if _raw_turnstile_hosts.strip():
     }
 else:
     TURNSTILE_ALLOWED_HOSTNAMES = (
-        {"freeclipping.netlify.app"}
+        {"free-clipping-frontend.onrender.com"}
         if COOKIE_SECURE
-        else {"freeclipping.netlify.app", "localhost", "127.0.0.1", "testclient"}
+        else {"free-clipping-frontend.onrender.com", "localhost", "127.0.0.1", "testclient"}
     )
     if not COOKIE_SECURE and TURNSTILE_SECRET_KEY == _TURNSTILE_DUMMY_TEST_SECRET:
         TURNSTILE_ALLOWED_HOSTNAMES.add("example.com")
@@ -249,7 +249,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://freeclipping.netlify.app"
+        "https://freeclipping.netlify.app",
+        "https://free-clipping-frontend.onrender.com"
     ],
     allow_credentials=True,
     allow_methods=["*"],
