@@ -1,4 +1,4 @@
-
+﻿
 import hashlib
 import hmac
 import ipaddress
@@ -714,8 +714,6 @@ def verify_turnstile_token(
             detail="Human verification failed. Please try again."
         )
 
-    _claim_turnstile_token(cleaned_token)
-
     payload = {
         "secret": TURNSTILE_SECRET_KEY,
         "response": cleaned_token,
@@ -743,7 +741,27 @@ def verify_turnstile_token(
         )
 
     if verify_response.status_code != 200:
-        print(f"Turnstile verification HTTP error: {verify_response.status_code}")
+        # Log only safe diagnostic metadata. Never log the response body, token, or secret.
+        error_codes = []
+        try:
+            error_payload = verify_response.json()
+            raw_error_codes = (
+                error_payload.get("error-codes", [])
+                if isinstance(error_payload, dict)
+                else []
+            )
+            if isinstance(raw_error_codes, (list, tuple)):
+                error_codes = [str(code)[:80] for code in raw_error_codes[:10]]
+        except (ValueError, TypeError):
+            pass
+
+        cf_ray = verify_response.headers.get("cf-ray", "")
+        print(
+            "Turnstile verification HTTP error:",
+            verify_response.status_code,
+            "error_codes:", ",".join(error_codes) or "none",
+            "cf_ray:", cf_ray[:100] or "none",
+        )
         raise HTTPException(
             status_code=503,
             detail="Human verification is temporarily unavailable. Please try again later."
@@ -814,6 +832,10 @@ def verify_turnstile_token(
             status_code=403,
             detail="Human verification failed. Please try again."
         )
+
+    # Claim the token only after Cloudflare confirms it, so temporary HTTP/service
+    # failures do not consume a valid token. The atomic claim still prevents replay.
+    _claim_turnstile_token(cleaned_token)
 
 
 # ==========================================
