@@ -100,7 +100,7 @@ function TermsPage() {
       <LegalSection title="1. About Free Clipping">
         <p>
           Free Clipping is a web-based tool that helps users create short-form
-          video clips from supported YouTube video URLs. Features may include
+          video clips from uploaded video files. Features may include
           automated clip generation, captions, previews, saved clips and
           downloads.
         </p>
@@ -120,7 +120,7 @@ function TermsPage() {
           You must only submit videos that you own, have permission to use, or
           are otherwise legally entitled to process. You are responsible for
           ensuring that your use of any video, audio, captions or generated
-          clips complies with applicable copyright laws and YouTube's terms.
+          clips complies with applicable copyright laws.
         </p>
         <p>
           You must not use Free Clipping to create unlawful, harmful,
@@ -210,7 +210,7 @@ function PrivacyPage() {
         <ul>
           <li>Account details such as your name and email address.</li>
           <li>Authentication and session information needed to sign you in.</li>
-          <li>YouTube URLs submitted for clip generation.</li>
+          <li>Video files and metadata submitted for clip generation.</li>
           <li>Generated clips and saved-clip information associated with your account.</li>
           <li>Usage information, such as clip-generation activity and plan usage.</li>
           <li>Payment references and transaction status needed to verify payments.</li>
@@ -474,7 +474,7 @@ export default function LegalPages() {
   <h3 style={{ color: "#a3e635" }}>About Free Clipping</h3>
 
   <p style={{ fontSize: "14px", lineHeight: 1.7 }}>
-    Free Clipping helps creators turn supported YouTube videos into
+    Free Clipping helps creators turn uploaded videos into
     short-form vertical clips with automated clip generation, captions,
     previews and downloads.
   </p>

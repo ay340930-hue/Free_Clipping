@@ -1,10 +1,9 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Scissors,
   Sparkles,
-  Link2,
   WandSparkles,
   Captions,
   Smartphone,
@@ -14,7 +13,6 @@ import {
   CheckCircle2,
   AlertCircle,
   LoaderCircle,
-  Youtube,
   ArrowUpRight,
   Zap,
   ShieldCheck,
@@ -22,7 +20,6 @@ import {
   Trash2,
   History,
   RefreshCw,
-  ExternalLink,
   Upload,
   Film,
   ShieldAlert
@@ -33,12 +30,7 @@ import AuthPage from "./AuthPage";
 import Pricing from "./Pricing";
 import LegalPages from "./LegalPages";
 import PublicHome from "./PublicHome";
-import TurnstileWidget from "./TurnstileWidget";
 import { API_BASE, buildApiUrl } from "./config";
-
-const TURNSTILE_SITE_KEY = (
-  import.meta.env.VITE_TURNSTILE_SITE_KEY || ""
-).trim();
 
 // ==========================================
 // HELPER FUNCTIONS
@@ -79,23 +71,6 @@ function formatFileSize(bytes) {
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
 
-function isValidYouTubeUrl(value) {
-  try {
-    const url = new URL(value);
-
-    return [
-      "youtube.com",
-      "www.youtube.com",
-      "m.youtube.com",
-      "youtu.be",
-      "www.youtu.be"
-    ].includes(url.hostname);
-
-  } catch {
-    return false;
-  }
-}
-
 
 // ==========================================
 // DASHBOARD COMPONENT
@@ -105,8 +80,6 @@ function Dashboard() {
 
   const { user, logout } = useAuth();
 
-  const [inputMode, setInputMode] = useState("url");
-  const [videoUrl, setVideoUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [clipCount, setClipCount] = useState("3");
   const [aspectRatio, setAspectRatio] = useState("9:16");
@@ -114,12 +87,6 @@ function Dashboard() {
 
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
-
-  // Cloudflare Turnstile human verification
-  const [turnstileToken, setTurnstileToken] = useState("");
-  const [turnstileState, setTurnstileState] = useState("required");
-  const [turnstileDetail, setTurnstileDetail] = useState("");
-  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
 
   const [clips, setClips] = useState([]);
   const [source, setSource] = useState(null);
@@ -295,13 +262,6 @@ function Dashboard() {
   }, [isOwner]);
 
 
-  // Validate YouTube URL
-  const validUrl = useMemo(
-    () => isValidYouTubeUrl(videoUrl.trim()),
-    [videoUrl]
-  );
-
-
   // ==========================================
   // LOGOUT
   // ==========================================
@@ -399,73 +359,29 @@ function Dashboard() {
     setClips([]);
     setSource(null);
 
-    if (inputMode === "url" && !validUrl) {
-      setError("Please paste a valid YouTube video URL.");
-      return;
-    }
-
-    if (inputMode === "upload" && !selectedFile) {
+    if (!selectedFile) {
       setError("Please choose an MP4, MOV, MKV, or WEBM video file.");
       return;
     }
 
-    if (!TURNSTILE_SITE_KEY) {
-      setError("Human verification is temporarily unavailable. Please try again later.");
-      return;
-    }
-
-    if (turnstileState !== "verified" || !turnstileToken) {
-      setError(
-        turnstileState === "expired"
-          ? "Verification expired. Please verify again."
-          : "Please complete human verification before generating clips."
-      );
-      return;
-    }
-
-    const activeTurnstileToken = turnstileToken;
-    setTurnstileToken("");
     setStatus("loading");
 
     try {
 
-      let response;
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("clipCount", String(Number(clipCount)));
+      formData.append("aspectRatio", aspectRatio);
+      formData.append("captions", String(captions));
 
-      if (inputMode === "upload") {
-        const formData = new FormData();
-        formData.append("file", selectedFile);
-        formData.append("clipCount", String(Number(clipCount)));
-        formData.append("aspectRatio", aspectRatio);
-        formData.append("captions", String(captions));
-        formData.append("turnstileToken", activeTurnstileToken);
-
-        response = await fetch(
-          `${API_BASE}/api/clips/generate-upload`,
-          {
-            method: "POST",
-            credentials: "include",
-            body: formData
-          }
-        );
-      } else {
-        response = await fetch(
-          `${API_BASE}/api/clips/generate`,
-          {
-            method: "POST",
-            credentials: "include",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              url: videoUrl.trim(),
-              clipCount: Number(clipCount),
-              aspectRatio,
-              captions,
-              turnstileToken: activeTurnstileToken
-            })
-          }
-        );
-      }
+      const response = await fetch(
+        `${API_BASE}/api/clips/generate-upload`,
+        {
+          method: "POST",
+          credentials: "include",
+          body: formData
+        }
+      );
 
       const data = await response.json().catch(() => ({}));
 
@@ -514,12 +430,6 @@ function Dashboard() {
       );
 
       setStatus("error");
-
-    } finally {
-
-      // Enforce one-time Turnstile token use by clearing & resetting after every attempt.
-      setTurnstileToken("");
-      setTurnstileResetNonce(count => count + 1);
 
     }
   }
@@ -1121,23 +1031,6 @@ function Dashboard() {
 
                         </div>
 
-                        {clip.source_url && (
-
-                          <a
-                            className="my-clip-source"
-                            href={clip.source_url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-
-                            <Youtube size={13} />
-                            Original YouTube video
-                            <ExternalLink size={12} />
-
-                          </a>
-
-                        )}
-
                         <div className="clip-actions">
 
                           <a
@@ -1214,130 +1107,61 @@ function Dashboard() {
               <h2>Start with a video</h2>
 
               <p>
-                Paste a YouTube URL or upload an MP4 video to prepare your clips.
+                Upload an MP4, MOV, MKV, or WEBM video file to generate your clips.
               </p>
 
             </div>
 
-            <div className="youtube-badge">
-              {inputMode === "upload" ? <Film size={20} /> : <Youtube size={20} />}
+            <div className="source-badge">
+              <Film size={20} />
             </div>
 
           </div>
 
           <form onSubmit={handleGenerate}>
 
-            <div className="source-mode-tabs" role="tablist" aria-label="Video source">
+            <label className="field-label" htmlFor="video-file">
+              Upload video file (MP4, MOV, MKV, WEBM)
+            </label>
 
-              <button
-                type="button"
-                role="tab"
-                aria-selected={inputMode === "url"}
-                className={`source-mode-tab ${inputMode === "url" ? "active" : ""}`}
-                onClick={() => {
-                  setInputMode("url");
+            <label
+              className={`upload-dropzone ${selectedFile ? "has-file" : ""}`}
+              htmlFor="video-file"
+            >
+              <input
+                id="video-file"
+                type="file"
+                accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  setSelectedFile(file);
                   setError("");
                 }}
-              >
-                <Youtube size={15} />
-                YouTube URL
-              </button>
+              />
 
-              <button
-                type="button"
-                role="tab"
-                aria-selected={inputMode === "upload"}
-                className={`source-mode-tab ${inputMode === "upload" ? "active" : ""}`}
-                onClick={() => {
-                  setInputMode("upload");
-                  setError("");
-                }}
-              >
-                <Upload size={15} />
-                Upload Video
-              </button>
+              <Upload size={18} />
 
-            </div>
+              <div className="upload-dropzone-text">
+                {selectedFile ? (
+                  <>
+                    <strong>{selectedFile.name}</strong>
+                    <small>{formatFileSize(selectedFile.size)} • Ready to clip</small>
+                  </>
+                ) : (
+                  <>
+                    <strong>Choose a video file from your device</strong>
+                    <small>MP4, MOV, MKV, or WEBM (up to 500 MB)</small>
+                  </>
+                )}
+              </div>
 
-            {inputMode === "url" ? (
-              <>
-                <label className="field-label" htmlFor="video-url">
-                  YouTube video URL
-                </label>
-
-                <div
-                  className={`url-input-wrap ${
-                    videoUrl && !validUrl ? "invalid" : ""
-                  }`}
-                >
-
-                  <Link2 size={18} />
-
-                  <input
-                    id="video-url"
-                    type="url"
-                    placeholder="https://www.youtube.com/watch?v=..."
-                    value={videoUrl}
-                    onChange={(e) => setVideoUrl(e.target.value)}
-                    autoComplete="url"
-                    required
-                  />
-
-                  {validUrl && (
-                    <CheckCircle2
-                      className="valid-icon"
-                      size={18}
-                    />
-                  )}
-
-                </div>
-              </>
-            ) : (
-              <>
-                <label className="field-label" htmlFor="video-file">
-                  Upload video file (MP4, MOV, MKV, WEBM)
-                </label>
-
-                <label
-                  className={`upload-dropzone ${selectedFile ? "has-file" : ""}`}
-                  htmlFor="video-file"
-                >
-                  <input
-                    id="video-file"
-                    type="file"
-                    accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null;
-                      setSelectedFile(file);
-                      setError("");
-                    }}
-                  />
-
-                  <Upload size={18} />
-
-                  <div className="upload-dropzone-text">
-                    {selectedFile ? (
-                      <>
-                        <strong>{selectedFile.name}</strong>
-                        <small>{formatFileSize(selectedFile.size)} • Ready to clip</small>
-                      </>
-                    ) : (
-                      <>
-                        <strong>Choose a video file from your device</strong>
-                        <small>MP4, MOV, MKV, or WEBM (up to 500 MB)</small>
-                      </>
-                    )}
-                  </div>
-
-                  {selectedFile && (
-                    <CheckCircle2
-                      className="valid-icon"
-                      size={18}
-                    />
-                  )}
-                </label>
-              </>
-            )}
+              {selectedFile && (
+                <CheckCircle2
+                  className="valid-icon"
+                  size={18}
+                />
+              )}
+            </label>
 
             <div className="options-grid">
 
@@ -1417,18 +1241,6 @@ function Dashboard() {
 
             </label>
 
-            <TurnstileWidget
-              siteKey={TURNSTILE_SITE_KEY}
-              resetNonce={turnstileResetNonce}
-              status={turnstileState}
-              statusDetail={turnstileDetail}
-              onTokenChange={setTurnstileToken}
-              onStatusChange={(nextState, nextDetail) => {
-                setTurnstileState(nextState);
-                setTurnstileDetail(nextDetail || "");
-              }}
-            />
-
             {error && (
 
               <div className="message error-message">
@@ -1450,12 +1262,7 @@ function Dashboard() {
             <button
               className="generate-button"
               type="submit"
-              disabled={
-                status === "loading" ||
-                !TURNSTILE_SITE_KEY ||
-                turnstileState !== "verified" ||
-                !turnstileToken
-              }
+              disabled={status === "loading"}
             >
 
               {status === "loading" ? (
@@ -1657,15 +1464,15 @@ function Dashboard() {
             <div className="step-card">
 
               <span className="step-icon">
-                <Link2 />
+                <Upload />
               </span>
 
               <span className="step-num">01</span>
 
-              <h3>Paste a link</h3>
+              <h3>Upload a video</h3>
 
               <p>
-                Start with a video URL that you have permission to process.
+                Choose a video file from your device that you have permission to process.
               </p>
 
             </div>

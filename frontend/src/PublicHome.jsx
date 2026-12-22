@@ -63,14 +63,14 @@ export default function PublicHome({ onLogin, onGetStarted }) {
             </div>
 
             <h1>
-              Turn long YouTube videos into
+              Turn long videos into
               <span> short clips.</span>
             </h1>
 
             <p>
-              Create engaging short-form videos from longer YouTube content.
+              Create engaging short-form videos from your uploaded video files.
               Choose your clips, add captions, and prepare videos for
-              YouTube Shorts, Instagram Reels and TikTok.
+              Shorts, Reels and TikTok.
             </p>
 
             <div className="public-hero-actions">
@@ -151,7 +151,7 @@ export default function PublicHome({ onLogin, onGetStarted }) {
               </div>
               <h3>Generate short clips</h3>
               <p>
-                Start with a YouTube video and generate multiple shorter clips.
+                Upload your video and generate multiple shorter vertical clips.
               </p>
             </article>
 
@@ -191,8 +191,8 @@ export default function PublicHome({ onLogin, onGetStarted }) {
 
             <article>
               <span>01</span>
-              <h3>Paste your YouTube URL</h3>
-              <p>Choose the video you want to turn into short clips.</p>
+              <h3>Upload your video</h3>
+              <p>Choose an MP4, MOV, MKV, or WEBM video file from your device.</p>
             </article>
 
             <article>

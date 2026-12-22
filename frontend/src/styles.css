@@ -252,15 +252,15 @@ h1 span {
     margin: 0
 }
 
-.youtube-badge {
+.source-badge {
     width: 43px;
     height: 43px;
     display: grid;
     place-items: center;
     border-radius: 13px;
-    color: #ff7777;
-    background: rgba(255, 80, 80, .1);
-    border: 1px solid rgba(255, 80, 80, .17)
+    color: #a6f56e;
+    background: rgba(166, 245, 110, .1);
+    border: 1px solid rgba(166, 245, 110, .2)
 }
 
 .field-label {
@@ -269,41 +269,6 @@ h1 span {
     color: #c7c9d2;
     font-weight: 600;
     margin-bottom: 9px
-}
-
-.url-input-wrap {
-    height: 54px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 0 15px;
-    border: 1px solid #393e4d;
-    border-radius: 10px;
-    background: #0c0f18;
-    color: #8c91a2;
-    transition: .2s
-}
-
-.url-input-wrap:focus-within {
-    border-color: #a6f56e;
-    box-shadow: 0 0 0 3px rgba(166, 245, 110, .08)
-}
-
-.url-input-wrap.invalid {
-    border-color: #ff7777
-}
-
-.url-input-wrap input {
-    width: 100%;
-    background: transparent;
-    border: 0;
-    outline: 0;
-    color: #f4f5fa;
-    font-size: 13px
-}
-
-.url-input-wrap input::placeholder {
-    color: #666b7b
 }
 
 .valid-icon {
@@ -404,116 +369,6 @@ select:focus {
 .toggle-row input:checked+.toggle-ui:after {
     left: 19px;
     background: #17200f
-}
-
-.turnstile-box {
-    margin-top: 16px;
-    padding: 14px 16px;
-    border-radius: 10px;
-    background: rgba(20, 23, 33, .85);
-    border: 1px solid #2a2e3b;
-    display: flex;
-    flex-direction: column;
-    gap: 10px
-}
-
-.turnstile-box.state-verified {
-    border-color: rgba(166, 245, 110, .35)
-}
-
-.turnstile-box.state-expired {
-    border-color: rgba(255, 200, 95, .35)
-}
-
-.turnstile-box.state-failed {
-    border-color: rgba(255, 105, 105, .35)
-}
-
-.turnstile-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap
-}
-
-.turnstile-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: #f3f5f9
-}
-
-.turnstile-title>svg {
-    color: #a6f56e
-}
-
-.turnstile-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    background: rgba(255, 255, 255, .06);
-    color: #cbd2e1
-}
-
-.turnstile-status-pill.state-verifying {
-    background: rgba(104, 229, 189, .12);
-    color: #8cf2d4
-}
-
-.turnstile-status-pill.state-verified {
-    background: rgba(166, 245, 110, .14);
-    color: #c5ff9e
-}
-
-.turnstile-status-pill.state-expired {
-    background: rgba(255, 200, 95, .14);
-    color: #ffd98a
-}
-
-.turnstile-status-pill.state-failed {
-    background: rgba(255, 105, 105, .14);
-    color: #ffaaaa
-}
-
-.turnstile-caption {
-    margin: 0;
-    font-size: 11px;
-    line-height: 1.45;
-    color: #9ba2b4
-}
-
-.turnstile-widget-slot {
-    min-height: 65px;
-    display: flex;
-    align-items: center
-}
-
-.turnstile-retry-button {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 1px solid #353b4c;
-    background: rgba(255, 255, 255, .04);
-    color: #e4e8f2;
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: border-color .2s, background .2s
-}
-
-.turnstile-retry-button:hover {
-    border-color: #a6f56e;
-    background: rgba(166, 245, 110, .08)
 }
 
 .generate-button {
@@ -1549,17 +1404,6 @@ footer>a:last-child {
   gap: 6px;
 }
 
-.my-clip-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 14px;
-  color: #9aff82;
-  font-size: 13px;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
 .my-clip-delete {
   display: inline-flex;
   align-items: center;
@@ -1683,41 +1527,6 @@ footer>a:last-child {
 
 .auth-back-button:hover {
   color: #a3ff65;
-}
-
-.source-mode-tabs {
-  display: inline-flex;
-  gap: 6px;
-  padding: 4px;
-  margin-bottom: 16px;
-  border: 1px solid #2a2e3b;
-  border-radius: 10px;
-  background: #0c0f18;
-}
-
-.source-mode-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: #9296a6;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background .2s, color .2s;
-}
-
-.source-mode-tab:hover {
-  color: #e6e8ef;
-}
-
-.source-mode-tab.active {
-  background: rgba(166, 245, 110, .14);
-  color: #b8ff74;
 }
 
 .upload-dropzone {

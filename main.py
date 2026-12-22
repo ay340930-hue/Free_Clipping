@@ -1,17 +1,14 @@
-﻿
+
 import hashlib
 import hmac
 import ipaddress
 import os
 import secrets
 import shutil
-import threading
 import bcrypt
 import razorpay
-import requests
 
 from pathlib import Path
-from urllib.parse import urlparse
 from datetime import datetime, timezone, timedelta
 
 from dotenv import load_dotenv
@@ -89,27 +86,6 @@ COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "lax").lower()
 TRUST_CF_CONNECTING_IP = (
     os.getenv("TRUST_CF_CONNECTING_IP", "false").strip().lower() == "true"
 )
-TURNSTILE_SECRET_KEY = (os.getenv("TURNSTILE_SECRET_KEY") or "").strip()
-TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-TURNSTILE_TIMEOUT_SECONDS = 10.0
-TURNSTILE_REPLAY_TTL_SECONDS = 10 * 60
-_TURNSTILE_DUMMY_TEST_SECRET = "1x0000000000000000000000000000000AA"
-
-_raw_turnstile_hosts = os.getenv("TURNSTILE_ALLOWED_HOSTNAMES", "")
-if _raw_turnstile_hosts.strip():
-    TURNSTILE_ALLOWED_HOSTNAMES = {
-        h.strip().lower() for h in _raw_turnstile_hosts.split(",") if h.strip()
-    }
-else:
-    TURNSTILE_ALLOWED_HOSTNAMES = (
-        {"free-clipping-frontend.onrender.com"}
-        if COOKIE_SECURE
-        else {"free-clipping-frontend.onrender.com", "localhost", "127.0.0.1", "testclient"}
-    )
-    if not COOKIE_SECURE and TURNSTILE_SECRET_KEY == _TURNSTILE_DUMMY_TEST_SECRET:
-        TURNSTILE_ALLOWED_HOSTNAMES.add("example.com")
-
-print("Cloudflare Turnstile configured:", bool(TURNSTILE_SECRET_KEY))
 
 if COOKIE_SAMESITE not in ("lax", "strict", "none"):
     raise RuntimeError("Invalid COOKIE_SAMESITE value.")
@@ -273,14 +249,6 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=72)
     device_id: str | None = Field(default=None, max_length=128)
-
-
-class GenerateRequest(BaseModel):
-    url: str
-    clipCount: int = Field(default=3, ge=1, le=10)
-    aspectRatio: str = "9:16"
-    captions: bool = True
-    turnstileToken: str | None = Field(default=None, max_length=4096)
 
 
 class CreateOrderRequest(BaseModel):
@@ -622,220 +590,6 @@ def reset_rate_limit(rate_key: str):
         rate_limits_collection.delete_one({"key": rate_key})
     except PyMongoError as error:
         print("Rate-limit reset warning:", type(error).__name__)
-
-
-# ==========================================
-# 7C. CLOUDFLARE TURNSTILE VERIFICATION
-# ==========================================
-
-_turnstile_memory_lock = threading.Lock()
-_turnstile_memory_used: dict[str, datetime] = {}
-
-
-def _hash_turnstile_token(token: str) -> str:
-    return hmac.new(
-        SECRET_KEY.encode("utf-8"),
-        f"turnstile:{token}".encode("utf-8"),
-        hashlib.sha256
-    ).hexdigest()
-
-
-def _claim_turnstile_token(token: str) -> None:
-    replay_key = f"turnstile_used:{_hash_turnstile_token(token)}"
-    now = datetime.now(timezone.utc)
-    expires_at = now + timedelta(seconds=TURNSTILE_REPLAY_TTL_SECONDS)
-
-    if rate_limits_collection is not None:
-        try:
-            rate_limits_collection.delete_one({
-                "key": replay_key,
-                "expires_at": {"$lte": now}
-            })
-            rate_limits_collection.insert_one({
-                "key": replay_key,
-                "scope": "turnstile_used",
-                "count": 1,
-                "window_start": now,
-                "expires_at": expires_at,
-            })
-            return
-        except DuplicateKeyError:
-            raise HTTPException(
-                status_code=403,
-                detail="Human verification failed. Please try again."
-            )
-        except PyMongoError as db_error:
-            print("Turnstile replay-store error:", type(db_error).__name__)
-            raise HTTPException(
-                status_code=503,
-                detail="Human verification is temporarily unavailable. Please try again later."
-            )
-
-    with _turnstile_memory_lock:
-        expired_keys = [
-            key for key, exp in _turnstile_memory_used.items()
-            if exp <= now
-        ]
-        for key in expired_keys:
-            _turnstile_memory_used.pop(key, None)
-
-        if replay_key in _turnstile_memory_used:
-            raise HTTPException(
-                status_code=403,
-                detail="Human verification failed. Please try again."
-            )
-
-        if len(_turnstile_memory_used) >= 4096:
-            oldest_key = next(iter(_turnstile_memory_used))
-            _turnstile_memory_used.pop(oldest_key, None)
-
-        _turnstile_memory_used[replay_key] = expires_at
-
-
-def verify_turnstile_token(
-    token: str | None,
-    remote_ip: str | None = None
-) -> None:
-    if not TURNSTILE_SECRET_KEY:
-        print("Turnstile verification unavailable: TURNSTILE_SECRET_KEY is not configured.")
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    cleaned_token = token.strip() if isinstance(token, str) else ""
-    if (
-        not cleaned_token
-        or len(cleaned_token) > 4096
-        or any(ch.isspace() for ch in cleaned_token)
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Human verification failed. Please try again."
-        )
-
-    payload = {
-        "secret": TURNSTILE_SECRET_KEY,
-        "response": cleaned_token,
-    }
-    if remote_ip:
-        payload["remoteip"] = remote_ip
-
-    try:
-        verify_response = requests.post(
-            TURNSTILE_VERIFY_URL,
-            data=payload,
-            timeout=TURNSTILE_TIMEOUT_SECONDS,
-        )
-    except requests.Timeout:
-        print("Turnstile verification timed out.")
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-    except requests.RequestException as req_error:
-        print("Turnstile verification request failed:", type(req_error).__name__)
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    if verify_response.status_code != 200:
-        # Log only safe diagnostic metadata. Never log the response body, token, or secret.
-        error_codes = []
-        try:
-            error_payload = verify_response.json()
-            raw_error_codes = (
-                error_payload.get("error-codes", [])
-                if isinstance(error_payload, dict)
-                else []
-            )
-            if isinstance(raw_error_codes, (list, tuple)):
-                error_codes = [str(code)[:80] for code in raw_error_codes[:10]]
-        except (ValueError, TypeError):
-            pass
-
-        cf_ray = verify_response.headers.get("cf-ray", "")
-        print(
-            "Turnstile verification HTTP error:",
-            verify_response.status_code,
-            "error_codes:", ",".join(error_codes) or "none",
-            "cf_ray:", cf_ray[:100] or "none",
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    try:
-        result = verify_response.json()
-    except ValueError:
-        print("Turnstile verification returned invalid JSON.")
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    if not isinstance(result, dict):
-        print("Turnstile verification returned unexpected payload type.")
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    raw_error_codes = result.get("error-codes")
-    if raw_error_codes is None:
-        error_codes = []
-    elif isinstance(raw_error_codes, (list, tuple)):
-        error_codes = [str(code) for code in raw_error_codes]
-    else:
-        print("Turnstile verification returned invalid error-codes type.")
-        raise HTTPException(
-            status_code=503,
-            detail="Human verification is temporarily unavailable. Please try again later."
-        )
-
-    if result.get("success") is not True:
-        if any(
-            code in error_codes
-            for code in ("missing-input-secret", "invalid-input-secret", "internal-error")
-        ):
-            print("Turnstile verification server/service error:", ",".join(error_codes))
-            raise HTTPException(
-                status_code=503,
-                detail="Human verification is temporarily unavailable. Please try again later."
-            )
-
-        if "timeout-or-duplicate" in error_codes:
-            raise HTTPException(
-                status_code=403,
-                detail="Verification expired. Please verify again."
-            )
-
-        raise HTTPException(
-            status_code=403,
-            detail="Human verification failed. Please try again."
-        )
-
-    raw_hostname = result.get("hostname")
-    verified_hostname = (
-        raw_hostname.strip().lower()
-        if isinstance(raw_hostname, str)
-        else ""
-    )
-    if not verified_hostname or verified_hostname not in TURNSTILE_ALLOWED_HOSTNAMES:
-        print(
-            "Turnstile verification rejected hostname:",
-            verified_hostname or ("invalid_type" if raw_hostname is not None else "missing")
-        )
-        raise HTTPException(
-            status_code=403,
-            detail="Human verification failed. Please try again."
-        )
-
-    # Claim the token only after Cloudflare confirms it, so temporary HTTP/service
-    # failures do not consume a valid token. The atomic claim still prevents replay.
-    _claim_turnstile_token(cleaned_token)
 
 
 # ==========================================
@@ -2373,60 +2127,16 @@ def _execute_clip_generation(
                 )
 
 
-@app.post("/api/clips/generate")
-def generate_clips(
-    request: GenerateRequest,
-    http_request: Request,
-    user: dict = Depends(get_current_user)
-):
-
-    check_clips_database()
-
-    verify_turnstile_token(
-        request.turnstileToken,
-        remote_ip=extract_client_ip(http_request)
-    )
-
-    parsed_url = urlparse(request.url)
-
-    if (
-        parsed_url.scheme not in ["http", "https"]
-        or not parsed_url.netloc
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Please provide a valid video URL."
-        )
-
-    return _execute_clip_generation(
-        user=user,
-        source_input=request.url,
-        source_url_record=request.url,
-        source_title="Processed video",
-        clip_count=request.clipCount,
-        aspect_ratio=request.aspectRatio,
-        captions=request.captions
-    )
-
-
 @app.post("/api/clips/generate-upload")
 async def generate_clips_from_upload(
-    http_request: Request,
     file: UploadFile = File(...),
     clipCount: int = Form(default=3, ge=1, le=10),
     aspectRatio: str = Form(default="9:16"),
     captions: bool = Form(default=True),
-    turnstileToken: str | None = Form(default=None, max_length=4096),
     user: dict = Depends(get_current_user)
 ):
 
     check_clips_database()
-
-    await run_in_threadpool(
-        verify_turnstile_token,
-        turnstileToken,
-        extract_client_ip(http_request)
-    )
 
     if aspectRatio != "9:16":
         raise HTTPException(
